@@ -17,7 +17,18 @@ import { CopilotError, type RunResult } from '../src/main/copilot/claude';
 import { cvFileName, cvHtml } from '../src/main/copilot/cv';
 import { reviewPrompt } from '../src/main/copilot/review';
 import { createCopilotService, type CopilotRunner } from '../src/main/copilot/service';
-import { itemState, jobState, statusLine } from '../src/renderer/src/lib/copilot';
+import {
+  groupOf,
+  itemState,
+  jobState,
+  ratingTone,
+  reasonLine,
+  reviewTime,
+  shortLocation,
+  sortedRatings,
+  statusLine,
+  verdictLabel,
+} from '../src/renderer/src/lib/copilot';
 import type { CopilotStatus } from '../src/shared/ipc';
 import { tempDb } from './helpers';
 
@@ -476,6 +487,74 @@ describe('page rules', () => {
       state: 'failed',
       problem: 'x',
     });
+  });
+});
+
+describe('page layout rules', () => {
+  it('groups postings by verdict and leaves unreviewed ones waiting', () => {
+    for (const [score, title] of [
+      [4.6, 'A'],
+      [4.1, 'B'],
+      [3.6, 'C'],
+      [3.1, 'D'],
+      [1.0, 'F'],
+    ] as const) {
+      posting(title, 'apply', 80);
+      saveReview(t.db, keyOf(title), review(score), { model: 'sonnet', costUsd: null, at: NOW });
+    }
+    posting('Unreviewed', 'apply', 80);
+    expect(listCopilotItems(t.db).map((i) => [i.title, groupOf(i)])).toEqual([
+      ['A', 'apply'],
+      ['B', 'apply'],
+      ['C', 'borderline'],
+      ['D', 'skip'],
+      ['F', 'skip'],
+      ['Unreviewed', 'waiting'],
+    ]);
+    expect(['A', 'C', 'F'].map((g) => verdictLabel(g as 'A' | 'C' | 'F'))).toEqual([
+      'Worth applying',
+      'Borderline',
+      'Skip',
+    ]);
+  });
+
+  it('explains a verdict in one line: the best point for a good grade, the worst otherwise', () => {
+    const r = review(2.3, {
+      strengths: ['High stipend'],
+      gaps: ['No internship yet'],
+      redFlags: ['Canada-based applicants only'],
+    });
+    expect(reasonLine(r, 'F')).toBe('Canada-based applicants only');
+    expect(reasonLine({ ...r, redFlags: [] }, 'D')).toBe('No internship yet');
+    expect(reasonLine(r, 'A')).toBe('High stipend');
+    const low = { ...r, redFlags: [], gaps: [] };
+    low.dimensions = { ...low.dimensions, location: { score: 1, note: 'Toronto only.' } };
+    expect(reasonLine(low, 'F')).toBe('Toronto only.');
+  });
+
+  it('sorts ratings lowest first and colors them by meaning', () => {
+    const r = review(3);
+    r.dimensions = {
+      ...r.dimensions,
+      odds: { score: 1, note: 'Low.' },
+      timing: { score: 3, note: 'So-so.' },
+    };
+    const sorted = sortedRatings(r);
+    expect(sorted.slice(0, 2).map((x) => [x.label, x.score])).toEqual([
+      ['Interview odds', 1],
+      ['Timing', 3],
+    ]);
+    expect(sorted).toHaveLength(10);
+    expect([1, 2, 3, 4, 5].map(ratingTone)).toEqual(['red', 'red', 'amber', 'green', 'green']);
+  });
+
+  it('shortens locations and estimates review time', () => {
+    expect(shortLocation('Toronto, ON, CA')).toBe('Toronto');
+    expect(shortLocation('  ')).toBeNull();
+    expect(shortLocation(null)).toBeNull();
+    expect(reviewTime(20)).toBe('about 5 min');
+    expect(reviewTime(828)).toBe('about 3 h 27 min');
+    expect(reviewTime(240)).toBe('about 1 h');
   });
 });
 

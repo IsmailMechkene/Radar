@@ -141,7 +141,8 @@ const api: RadarApi = {
     list: () => ipcRenderer.invoke(C.copilotList),
     status: () => ipcRenderer.invoke(C.copilotStatus),
     review: (ids) => ipcRenderer.invoke(C.copilotReview, { ids }),
-    reviewWaiting: () => ipcRenderer.invoke(C.copilotReviewWaiting),
+    reviewWaiting: (limit) =>
+      ipcRenderer.invoke(C.copilotReviewWaiting, limit === undefined ? undefined : { limit }),
     stop: () => ipcRenderer.invoke(C.copilotStop),
     makeCv: (ids) => ipcRenderer.invoke(C.copilotMakeCv, { ids }),
     getCv: (id) => ipcRenderer.invoke(C.copilotGetCv, { id }),

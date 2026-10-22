@@ -384,6 +384,9 @@ export const scanStatusPayloadSchema = noPayload;
 export const copilotNoPayloadSchema = noPayload;
 export const copilotReviewPayloadSchema = z.strictObject({ ids: idsSchema });
 export const copilotIdPayloadSchema = z.strictObject({ id: z.int().positive() });
+export const copilotReviewWaitingPayloadSchema = z
+  .strictObject({ limit: z.int().positive().max(10_000) })
+  .optional();
 
 export interface WindowInfo {
   platform: string;
@@ -690,8 +693,8 @@ export interface RadarApi {
     status(): Promise<CopilotStatus>;
     /** Reviews these postings (again). Rejects when Copilot is off or has no master CV. */
     review(ids: number[]): Promise<CopilotStatus>;
-    /** Reviews every posting still waiting. */
-    reviewWaiting(): Promise<CopilotStatus>;
+    /** Reviews the postings still waiting (the best `limit` by rule score, or all). */
+    reviewWaiting(limit?: number): Promise<CopilotStatus>;
     /** Empties the queue and stops the job that is running. */
     stop(): Promise<CopilotStatus>;
     /** Writes (again) the tailored CV of these postings from the master CV. */

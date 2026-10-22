@@ -128,6 +128,7 @@ import {
   copilotNoPayloadSchema,
   copilotReviewPayloadSchema,
   copilotIdPayloadSchema,
+  copilotReviewWaitingPayloadSchema,
   settingsGetAllPayloadSchema,
   settingsGetPayloadSchema,
   settingsSetPayloadSchema,
@@ -674,7 +675,9 @@ export function registerIpcHandlers(deps: IpcDeps): () => void {
   handle(ipcMain, C.copilotList, copilotNoPayloadSchema, () => listCopilotItems(db));
   handle(ipcMain, C.copilotStatus, copilotNoPayloadSchema, () => copilot().status());
   handle(ipcMain, C.copilotReview, copilotReviewPayloadSchema, ({ ids }) => copilot().review(ids));
-  handle(ipcMain, C.copilotReviewWaiting, copilotNoPayloadSchema, () => copilot().reviewWaiting());
+  handle(ipcMain, C.copilotReviewWaiting, copilotReviewWaitingPayloadSchema, (p) =>
+    copilot().reviewWaiting(p?.limit),
+  );
   handle(ipcMain, C.copilotStop, copilotNoPayloadSchema, async () => {
     await copilot().stop();
     return copilot().status();

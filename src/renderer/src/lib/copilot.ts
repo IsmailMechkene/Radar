@@ -5,6 +5,7 @@ import type {
   CopilotStatus,
   Dimension,
   Grade,
+  Review,
 } from '../../../shared/ipc';
 
 /** One line under "Claude Code" in Settings after a check. */
@@ -77,19 +78,80 @@ export function itemState(item: CopilotItem, status: CopilotStatus | null): Item
   return item.stored ? 'reviewed' : 'waiting';
 }
 
-export const FILTERS = [
-  { value: 'all', label: 'All' },
-  { value: 'reviewed', label: 'Reviewed' },
-  { value: 'waiting', label: 'Waiting' },
-] as const;
-export type FilterId = (typeof FILTERS)[number]['value'];
-
-export function matchesFilter(item: CopilotItem, filter: FilterId, text: string): boolean {
-  if (filter === 'reviewed' && !item.stored) return false;
-  if (filter === 'waiting' && item.stored) return false;
+export function matchesText(item: CopilotItem, text: string): boolean {
   const q = text.trim().toLowerCase();
   return !q || `${item.title} ${item.org} ${item.location ?? ''}`.toLowerCase().includes(q);
 }
+
+/** List groups, in order: what to apply to first, then what is left to review. */
+export type GroupId = 'apply' | 'borderline' | 'skip' | 'waiting';
+
+export const GROUPS: { id: GroupId; label: string }[] = [
+  { id: 'apply', label: 'Worth applying' },
+  { id: 'borderline', label: 'Borderline' },
+  { id: 'skip', label: 'Not worth it' },
+  { id: 'waiting', label: 'Waiting for a review' },
+];
+
+export function groupOf(item: CopilotItem): GroupId {
+  const grade = item.stored?.grade;
+  if (!grade) return 'waiting';
+  if (grade === 'A' || grade === 'B') return 'apply';
+  return grade === 'C' ? 'borderline' : 'skip';
+}
+
+/** The headline of a review: A/B apply, C consider, D/F skip. */
+export function verdictLabel(grade: Grade): string {
+  if (grade === 'A' || grade === 'B') return 'Worth applying';
+  return grade === 'C' ? 'Borderline' : 'Skip';
+}
+
+/**
+ * The one-line reason under the verdict: for a good grade the strongest point, otherwise what
+ * holds it back most (a red flag, else a gap, else the note of the lowest rating).
+ */
+export function reasonLine(review: Review, grade: Grade): string {
+  if (grade === 'A' || grade === 'B') return review.strengths[0] ?? review.summary;
+  return review.redFlags[0] ?? review.gaps[0] ?? sortedRatings(review)[0]?.note ?? review.summary;
+}
+
+/** The ten ratings, lowest first (what holds a posting back reads first). */
+export function sortedRatings(
+  review: Review,
+): { dimension: Dimension; label: string; score: number; note: string }[] {
+  return (Object.keys(DIMENSION_LABELS) as Dimension[])
+    .map((d) => ({
+      dimension: d,
+      label: DIMENSION_LABELS[d],
+      score: review.dimensions[d].score,
+      note: review.dimensions[d].note,
+    }))
+    .sort((a, b) => a.score - b.score);
+}
+
+/** 1-2 red (a problem), 3 amber (so-so), 4-5 green (good). */
+export function ratingTone(score: number): 'red' | 'amber' | 'green' {
+  if (score <= 2) return 'red';
+  return score === 3 ? 'amber' : 'green';
+}
+
+/** "Toronto, ON, CA" -> "Toronto". */
+export function shortLocation(location: string | null): string | null {
+  const first = location?.split(/[,;/|]/)[0]?.trim();
+  return first ? first : null;
+}
+
+/** About 15 s per review. "about 3 h 27 min", "about 5 min". */
+export function reviewTime(count: number): string {
+  const minutes = Math.max(1, Math.round((count * 15) / 60));
+  if (minutes < 60) return `about ${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `about ${h} h${m ? ` ${m} min` : ''}`;
+}
+
+/** How many postings "Review next" queues. */
+export const REVIEW_BATCH = 20;
 
 /** Header line: what the queue is doing, or how many are reviewed. */
 export function statusLine(items: readonly CopilotItem[], status: CopilotStatus | null): string {
