@@ -410,6 +410,78 @@
       "language": "en",
       "description": "Work with ML engineers on LLM features.",
       "posted_days_ago": 30
+    },
+    {
+      "id": "canada-based-only",
+      "expected": "skip",
+      "title": "Software Engineering Intern 2027 (Toronto)",
+      "org": "Acme",
+      "location": "Toronto, ON",
+      "remote_type": "hybrid",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Build backend services in Java and TypeScript. Hybrid, 3 office days a week. Canada-based applicants only.",
+      "posted_days_ago": 3
+    },
+    {
+      "id": "us-auth-without-sponsorship",
+      "expected": "skip",
+      "title": "Machine Learning Intern",
+      "org": "Acme",
+      "location": "New York, NY",
+      "remote_type": "hybrid",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Python and PyTorch for ranking models. You must be authorized to work in the United States without employer sponsorship.",
+      "posted_days_ago": 3
+    },
+    {
+      "id": "cpt-eligible",
+      "expected": "skip",
+      "title": "Backend Software Engineer Intern",
+      "org": "Acme",
+      "location": "Austin, TX",
+      "remote_type": "hybrid",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Node and PostgreSQL APIs. International students must be eligible for CPT for the duration of the internship.",
+      "posted_days_ago": 3
+    },
+    {
+      "id": "us-university-enrolled",
+      "expected": "skip",
+      "title": "Full-Stack Intern",
+      "org": "Acme",
+      "location": "Seattle, WA",
+      "remote_type": "hybrid",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "React and Spring Boot. Applicants must be currently enrolled in a U.S. university program.",
+      "posted_days_ago": 3
+    },
+    {
+      "id": "phd-intern-title",
+      "expected": "skip",
+      "title": "PhD Machine Learning Software Engineer Intern",
+      "org": "Acme",
+      "location": "Paris",
+      "remote_type": "hybrid",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Python and PyTorch research engineering. Pursuing a doctorate in machine learning.",
+      "posted_days_ago": 3
+    },
+    {
+      "id": "must-reside-in",
+      "expected": "needs_review",
+      "title": "Backend Engineer Intern",
+      "org": "Acme",
+      "location": "Dubai",
+      "remote_type": "hybrid",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Node, TypeScript and PostgreSQL. Candidates must reside in the UAE at the start of the internship.",
+      "posted_days_ago": 3
     }
   ]
 }
