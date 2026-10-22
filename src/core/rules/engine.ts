@@ -1,8 +1,10 @@
 // Rules engine (SPEC section 6): plain, explainable rules; no LLM. Pure: pass rules, profile and
-// clock. Every point is a named signal so the drawer can show exactly why a posting scored.
+// clock. Filter first (out, with a reason), then rank: four factors rated 0..1 and weighted by
+// importance, plus flat bonuses. Every point is a named signal, so the drawer shows why.
 import { wordRegExp } from '../adapters/normalize';
 import type { OpportunityRow, ScoreBreakdown, ScoreSignal } from '../db/schemas';
-import type { Rules } from './schema';
+import type { Importance, Rules } from './schema';
+import { STRICTNESS } from './thresholds';
 
 export type ScoringInput = Pick<
   OpportunityRow,
@@ -128,22 +130,20 @@ function languageRequirement(text: string, spoken: readonly string[]): string | 
 const GPA_RE =
   /(?<![\p{L}])(?:c?gpa|grade point average)(?![\p{L}])[^.\n]{0,30}?\d(?:[.,]\d+)?\s*(?:\/|out of|on)\s*\d+(?:[.,]\d+)?|(?<![\p{L}])top \d{1,2}\s?%(?: of (?:the |your )?class)?/iu;
 
-const DAY_MS = 86_400_000;
-
 export interface CompiledRules {
   rules: Rules;
-  role: { label: string; points: number; m: Matcher }[];
-  stack: Matcher;
+  /** Strong groups first, so a title matching both counts as strong. */
+  role: { label: string; match: 'strong' | 'partial'; m: Matcher }[];
+  skills: Matcher;
   studentTerms: Matcher;
   regions: Map<string, Matcher>;
   visa: Matcher;
   watchlist: Set<string>;
-  senior: Matcher;
-  experience: Matcher;
-  titleExcludes: Matcher;
+  titleWords: Matcher;
   allowedInStudentTitles: Set<string>;
   lock: Matcher;
   ambiguous: Matcher;
+  experience: Matcher;
   agreement: Matcher;
 }
 
@@ -151,21 +151,20 @@ export interface CompiledRules {
 export function compileRules(rules: Rules): CompiledRules {
   return {
     rules,
-    role: [...rules.role.groups]
-      .sort((a, b) => b.points - a.points)
-      .map((g) => ({ label: g.label, points: g.points, m: matcher(g.terms) })),
-    stack: matcher(rules.stack.terms),
-    studentTerms: matcher(rules.student.terms),
+    role: [...rules.factors.role.groups]
+      .sort((a, b) => (a.match === b.match ? 0 : a.match === 'strong' ? -1 : 1))
+      .map((g) => ({ label: g.label, match: g.match, m: matcher(g.terms) })),
+    skills: matcher(rules.factors.skills.terms),
+    studentTerms: matcher(rules.factors.internship.terms),
     regions: new Map(Object.entries(rules.regions).map(([name, t]) => [fold(name), matcher(t)])),
-    visa: matcher(rules.visa.terms),
-    watchlist: new Set(rules.watchlist.orgs.map(fold)),
-    senior: matcher(rules.penalties.seniorTitle.terms),
-    experience: matcher(rules.penalties.experience.terms),
-    titleExcludes: matcher(rules.hardFilters.titleExcludes),
-    allowedInStudentTitles: new Set(rules.hardFilters.allowedInStudentTitles.map(fold)),
-    lock: matcher(rules.eligibility.workAuthLock),
-    ambiguous: matcher(rules.eligibility.workAuthAmbiguous),
-    agreement: matcher(rules.eligibility.agreementTerms),
+    visa: matcher(rules.bonuses.visa),
+    watchlist: new Set(rules.bonuses.watchlist.map(fold)),
+    titleWords: matcher(rules.out.titleWords),
+    allowedInStudentTitles: new Set(rules.out.allowedInStudentTitles.map(fold)),
+    lock: matcher(rules.out.workAuth),
+    ambiguous: matcher(rules.checks.workAuth),
+    experience: matcher(rules.checks.experience),
+    agreement: matcher(rules.checks.agreement),
   };
 }
 
@@ -190,9 +189,29 @@ const WORKPLACE_FIT: Record<ScoringProfile['remotePreference'], Record<string, n
   any: { remote: 1, hybrid: 1, onsite: 1, unknown: 1 },
 };
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** How much each factor counts in the score. */
+export const IMPORTANCE_WEIGHT: Record<Importance, number> = { off: 0, low: 1, normal: 2, high: 3 };
+/** Flat points added on top of the factors. */
+export const BONUS_POINTS = { visa: 10, watchlist: 5 } as const;
+
+/** A partial match (Engineering title, junior role) counts a third of a strong one. */
+const PARTIAL = 1 / 3;
+
+export type Rating = 'strong' | 'partial' | 'none';
+export const ratingOf = (value: number): Rating =>
+  value >= 0.75 ? 'strong' : value >= 0.25 ? 'partial' : 'none';
+
 const quote = (s: string) => `“${s}”`;
-const cap = (n: number, max: number) => Math.min(max, Math.max(0, n));
+
+interface Factor {
+  id: 'role' | 'internship' | 'skills' | 'location';
+  label: string;
+  /** 0..1 */
+  value: number;
+  detail: string;
+  /** Few words for the one-line summary when the factor counts. */
+  short: string | null;
+}
 
 export function scoreOpportunity(
   o: ScoringInput,
@@ -203,63 +222,137 @@ export function scoreOpportunity(
   const r = c.rules;
   const title = o.title;
   const text = `${o.title}\n${o.description ?? ''}`;
-  const signals: ScoreSignal[] = [];
-  const summary: string[] = [];
+  const description = o.description ?? '';
+  const studentType = r.out.studentTypes.includes(o.opportunity_type);
+  const outs: string[] = [];
+  const checks: string[] = [];
   const notes: string[] = [];
-  const skipReasons: string[] = [];
-  let ambiguous = false;
 
-  // --- Role (up to role.max) ---
-  let rolePts = 0;
-  let roleDetail = 'No role keyword in title';
-  let roleLabel: string | null = null;
+  // --- Out: any one of these puts the posting out, with that reason ---
+  const word = c.titleWords.find(title);
+  if (word && !(studentType && c.allowedInStudentTitles.has(fold(word)))) {
+    outs.push(`${quote(word)} in title`);
+  }
+  if (profile.searchMode === 'internships' && !studentType) {
+    outs.push('Not an internship (search mode: internships only)');
+  }
+  const lock = c.lock.find(description);
+  if (lock) {
+    outs.push(`Work authorization: ${quote(lock)}`);
+    notes.push(`Work authorization: ${quote(lock)} excludes you`);
+  }
+  const langReq = languageRequirement(text, r.out.spokenLanguages);
+  if (langReq) {
+    outs.push(`Language: ${quote(langReq)} required`);
+    notes.push(`Language: ${quote(langReq)}`);
+  }
+  if (
+    (profile.remotePreference === 'remote_only' &&
+      (o.remote_type === 'onsite' || o.remote_type === 'hybrid')) ||
+    (profile.remotePreference === 'onsite_only' && o.remote_type === 'remote')
+  ) {
+    outs.push(
+      `${REMOTE_LABEL[o.remote_type]} (you want ${profile.remotePreference.replace('_', ' ')})`,
+    );
+  }
+  if (o.deadline_at && new Date(o.deadline_at).getTime() < now.getTime()) {
+    outs.push('Deadline passed');
+  }
+
+  // --- Checks: Apply waits until you have checked ---
+  const amb = lock ? null : c.ambiguous.find(description);
+  if (amb) {
+    checks.push(`Work authorization: ${quote(amb)}`);
+    notes.push(`Work authorization: ${quote(amb)} may exclude you`);
+  }
+  const foldedDescription = fold(description);
+  const gpaMatch = GPA_RE.exec(foldedDescription);
+  if (gpaMatch) {
+    const gpa = originalSpan(
+      description,
+      foldedDescription,
+      gpaMatch.index,
+      gpaMatch[0].length,
+    ).trim();
+    checks.push(`GPA: ${quote(gpa)} asked`);
+    notes.push(`GPA requirement: ${quote(gpa)} requested. Your ${profile.gradeRaw} is unverified`);
+  }
+  const exp = c.experience.find(text);
+  if (exp) {
+    checks.push(`Experience: ${quote(exp)} asked`);
+    notes.push(`Experience: ${quote(exp)} asked`);
+  }
+  if (!langReq && o.language === 'other') {
+    checks.push('Language: posting not in English or French');
+    notes.push('Language: the posting is not in English or French');
+  }
+  const agreement = c.agreement.find(description);
+  if (agreement) {
+    notes.push(
+      `School agreement: ${quote(agreement)} mentioned. Check with your school before applying`,
+    );
+  }
+
+  // --- Factors: each rated 0..1, weighted by its importance ---
+  const factors: Factor[] = [];
+
+  let role: Factor = {
+    id: 'role',
+    label: 'Role',
+    value: 0,
+    detail: 'No role keyword in title',
+    short: null,
+  };
+  // A word allowed only in student titles ("Product Manager Intern") keeps it in, but not as your role.
+  const managerWord = studentType && word && c.allowedInStudentTitles.has(fold(word)) ? word : null;
   for (const g of c.role) {
     const hit = g.m.find(title);
     if (hit) {
-      rolePts = g.points;
-      roleDetail = `${quote(hit)} in title`;
-      roleLabel = g.label;
+      role = {
+        ...role,
+        value: g.match === 'strong' && !managerWord ? 1 : PARTIAL,
+        detail: managerWord
+          ? `${quote(hit)} in title, but a ${quote(managerWord)} role`
+          : `${quote(hit)} in title`,
+        short: g.label,
+      };
       break;
     }
   }
-  for (const role of profile.rolesOfInterest) {
-    const hit = matcher([role]).find(title);
-    if (hit && r.role.rolesOfInterestPoints > rolePts) {
-      rolePts = r.role.rolesOfInterestPoints;
-      roleDetail = `Matches your role ${quote(role)}`;
-      roleLabel = 'Your role';
-      break;
+  if (role.value < 1 && !managerWord) {
+    for (const mine of profile.rolesOfInterest) {
+      if (matcher([mine]).find(title)) {
+        role = {
+          ...role,
+          value: 1,
+          detail: `Matches your role ${quote(mine)}`,
+          short: 'your role',
+        };
+        break;
+      }
     }
   }
-  rolePts = cap(rolePts, r.role.max);
-  signals.push({ id: 'role', label: 'Role match', detail: roleDetail, points: rolePts });
-  if (roleLabel && rolePts) summary.push(roleLabel === 'Your role' ? 'Your role' : roleLabel);
+  factors.push(role);
 
-  // --- Internship / student (up to student.max) ---
-  const typePts = r.student.typePoints[o.opportunity_type] ?? 0;
   const term = c.studentTerms.find(text);
-  const studentPts = cap(typePts + (term ? r.student.termPoints : 0), r.student.max);
-  signals.push({
-    id: 'student',
+  const internshipValue = studentType ? 1 : o.opportunity_type === 'junior' || term ? PARTIAL : 0;
+  factors.push({
+    id: 'internship',
     label: 'Internship',
+    value: internshipValue,
     detail: [TYPE_LABEL[o.opportunity_type], term && quote(term)].filter(Boolean).join(' · '),
-    points: studentPts,
+    short: internshipValue ? TYPE_LABEL[o.opportunity_type].toLowerCase() : null,
   });
-  if (typePts && o.opportunity_type !== 'fulltime')
-    summary.push(TYPE_LABEL[o.opportunity_type].toLowerCase());
 
-  // --- Stack (up to stack.max) ---
-  const stack = [...new Map(c.stack.all(text).map((s) => [fold(s), s])).values()];
-  const stackPts = cap(stack.length * r.stack.pointsEach, r.stack.max);
-  signals.push({
-    id: 'stack',
-    label: 'Stack match',
-    detail: stack.length ? stack.slice(0, 5).join(', ') : 'None of your stack keywords',
-    points: stackPts,
+  const skills = [...new Map(c.skills.all(text).map((s) => [fold(s), s])).values()];
+  factors.push({
+    id: 'skills',
+    label: 'Skills',
+    value: Math.min(1, skills.length / 3),
+    detail: skills.length ? skills.slice(0, 5).join(', ') : 'None of your skill keywords',
+    short: skills.length ? skills.slice(0, 2).join(' + ') : null,
   });
-  if (stack.length >= 2) summary.push(stack.slice(0, 2).join(' + '));
 
-  // --- Location and workplace (up to location.max) ---
   const loc = o.location ?? '';
   let region: string | null = null;
   for (const name of profile.targetRegions) {
@@ -270,195 +363,90 @@ export function scoreOpportunity(
     }
   }
   const fit = WORKPLACE_FIT[profile.remotePreference][o.remote_type] ?? 0;
-  const langPts =
-    o.language === 'en'
-      ? r.location.languagePoints.en
-      : o.language === 'fr'
-        ? r.location.languagePoints.fr
-        : 0;
-  const locPts = cap(
-    Math.round((region ? r.location.regionPoints : 0) + fit * r.location.workplacePoints + langPts),
-    r.location.max,
-  );
-  signals.push({
+  factors.push({
     id: 'location',
     label: 'Location',
+    value: (region ? 0.6 : 0) + 0.4 * fit,
     detail: [
       o.location ? `${o.location}${region ? ` (${region})` : ''}` : 'Location not stated',
       REMOTE_LABEL[o.remote_type],
-      o.language === 'en' ? 'English' : o.language === 'fr' ? 'French' : null,
-    ]
-      .filter(Boolean)
-      .join(' · '),
-    points: locPts,
-  });
-  if (o.remote_type === 'remote') summary.push('remote');
-
-  // --- Visa (flat) ---
-  const visa = c.visa.find(o.description ?? '');
-  signals.push({
-    id: 'visa',
-    label: 'Visa friendly',
-    detail: visa ? quote(visa) : 'Not mentioned',
-    points: visa ? r.visa.points : 0,
-  });
-  if (visa) summary.push('visa friendly');
-
-  // --- Watchlist, freshness, deadline ---
-  const watched = c.watchlist.has(fold(o.org.trim()));
-  signals.push({
-    id: 'watchlist',
-    label: 'Watchlist company',
-    detail: watched ? 'On your watchlist' : 'Not on your watchlist',
-    points: watched ? r.watchlist.points : 0,
-  });
-  const postedAt = new Date(o.posted_at ?? o.first_seen_at);
-  const ageDays = Math.max(0, Math.floor((now.getTime() - postedAt.getTime()) / DAY_MS));
-  const fresh = ageDays <= r.fresh.days;
-  signals.push({
-    id: 'fresh',
-    label: 'Fresh posting',
-    detail: ageDays === 0 ? 'Posted today' : `Posted ${plural(ageDays, 'day')} ago`,
-    points: fresh ? r.fresh.points : 0,
-  });
-  const daysLeft = o.deadline_at
-    ? Math.floor((new Date(o.deadline_at).getTime() - now.getTime()) / DAY_MS)
-    : null;
-  const deadlineOk = daysLeft !== null && daysLeft > r.deadline.minDaysAway;
-  signals.push({
-    id: 'deadline',
-    label: 'Deadline known',
-    detail:
-      daysLeft === null
-        ? 'No deadline yet'
-        : daysLeft < 0
-          ? 'Deadline passed'
-          : `Closes in ${plural(daysLeft, 'day')}`,
-    points: deadlineOk ? r.deadline.points : 0,
+    ].join(' · '),
+    short: o.remote_type === 'remote' ? 'remote' : region,
   });
 
-  // --- Penalties (total capped at penalties.max) ---
-  const penalties: ScoreSignal[] = [];
-  const senior = c.senior.find(title);
-  const studentType = r.hardFilters.studentTypes.includes(o.opportunity_type);
-  if (senior && !(studentType && c.allowedInStudentTitles.has(fold(senior)))) {
-    penalties.push({
-      id: 'senior',
-      label: 'Senior wording',
-      detail: `${quote(senior)} in title`,
-      points: r.penalties.seniorTitle.points,
-    });
-    summary.unshift('senior wording');
-  }
-  const exp = c.experience.find(text);
-  if (exp) {
-    penalties.push({
-      id: 'experience',
-      label: 'Experience required',
-      detail: quote(exp),
-      points: r.penalties.experience.points,
-    });
-  }
-  const langReq = languageRequirement(text, r.penalties.language.spoken);
-  if (langReq) {
-    penalties.push({
-      id: 'language',
-      label: 'Language',
-      detail: `${quote(langReq)} required`,
-      points: r.penalties.language.points,
-    });
-    notes.push(`Language: ${quote(langReq)}`);
-    summary.unshift('language required');
-  } else if (o.language === 'other') {
-    penalties.push({
-      id: 'language',
-      label: 'Language',
-      detail: 'Posting not in English or French',
-      points: r.penalties.language.otherLanguagePostingPoints,
-    });
-  }
-  if (profile.remotePreference === 'remote_only' && o.remote_type !== 'remote') {
-    penalties.push({
-      id: 'not_remote',
-      label: 'Not remote',
-      detail: `You want remote only; this is ${REMOTE_LABEL[o.remote_type]}`,
-      points: r.penalties.notRemote.points,
-    });
-  }
-  let budget = r.penalties.max;
-  for (const p of penalties) {
-    const applied = Math.max(p.points, -budget);
-    budget += applied; // applied is negative
-    signals.push({ ...p, points: applied });
-  }
+  const importance = (id: Factor['id']) => r.factors[id].importance;
+  const total = factors.reduce((n, f) => n + IMPORTANCE_WEIGHT[importance(f.id)], 0);
+  const signals: ScoreSignal[] = factors.map((f) => ({
+    id: f.id,
+    kind: 'factor',
+    label: f.label,
+    detail: f.detail,
+    importance: importance(f.id),
+    rating: ratingOf(f.value),
+    points: total ? Math.round((100 * IMPORTANCE_WEIGHT[importance(f.id)] * f.value) / total) : 0,
+  }));
 
-  // --- Eligibility (flags; may force needs_review or skip) ---
-  const lock = c.lock.find(o.description ?? '');
-  if (lock) {
-    skipReasons.push(`Work authorization: ${quote(lock)}`);
-    notes.push(`Work authorization: ${quote(lock)} excludes you`);
-  } else {
-    const amb = c.ambiguous.find(o.description ?? '');
-    if (amb) {
-      ambiguous = true;
-      notes.push(`Work authorization: ${quote(amb)} may exclude you`);
-      summary.push('work authorization unclear');
-    }
+  // --- Bonuses (listed only when they apply) ---
+  const visa = c.visa.find(description);
+  if (visa) {
+    signals.push({
+      id: 'visa',
+      kind: 'bonus',
+      label: 'Visa friendly',
+      detail: quote(visa),
+      points: BONUS_POINTS.visa,
+    });
   }
-  const description = o.description ?? '';
-  const foldedDescription = fold(description);
-  const gpaMatch = GPA_RE.exec(foldedDescription);
-  if (gpaMatch) {
-    const gpa = originalSpan(
-      description,
-      foldedDescription,
-      gpaMatch.index,
-      gpaMatch[0].length,
-    ).trim();
-    ambiguous = true;
-    notes.push(`GPA requirement: ${quote(gpa)} requested. Your ${profile.gradeRaw} is unverified`);
-    summary.push('GPA requirement flagged');
+  if (c.watchlist.has(fold(o.org.trim()))) {
+    signals.push({
+      id: 'watchlist',
+      kind: 'bonus',
+      label: 'Watchlist company',
+      detail: 'On your watchlist',
+      points: BONUS_POINTS.watchlist,
+    });
   }
-  const agreement = c.agreement.find(o.description ?? '');
-  if (agreement) {
-    notes.push(
-      `School agreement: ${quote(agreement)} mentioned. Check with your school before applying`,
-    );
-  }
+  for (const detail of outs)
+    signals.push({ id: 'out', kind: 'out', label: 'Out', detail, points: 0 });
+  // A posting that is out needs no checking (its notes still say what was found).
+  if (!outs.length)
+    for (const detail of checks)
+      signals.push({ id: 'check', kind: 'check', label: 'Check', detail, points: 0 });
 
-  // --- Hard filters (keep the row, verdict skip) ---
-  const excluded = c.titleExcludes.find(title);
-  if (excluded && !(studentType && c.allowedInStudentTitles.has(fold(excluded)))) {
-    skipReasons.unshift(`Excluded title word ${quote(excluded)}`);
-  }
-  if (profile.searchMode === 'internships' && !studentType) {
-    skipReasons.push('Not an internship (search mode: internships only)');
-    summary.unshift('not an internship');
-  }
-  if (skipReasons.length) {
-    signals.push({ id: 'filter', label: 'Hard filter', detail: skipReasons.join('; '), points: 0 });
-  }
-
-  const raw = signals.reduce((n, s) => n + s.points, 0);
-  const score = Math.round(cap(raw, 100));
-  const verdict: ScoreResult['verdict'] = skipReasons.length
+  const score = Math.min(
+    100,
+    signals.reduce((n, s) => n + s.points, 0),
+  );
+  const t = STRICTNESS[r.strictness];
+  const verdict: ScoreResult['verdict'] = outs.length
     ? 'skip'
-    : ambiguous
-      ? 'needs_review'
-      : score >= r.thresholds.apply
-        ? 'apply'
-        : score >= r.thresholds.maybe
-          ? 'maybe'
-          : 'skip';
+    : score >= t.apply
+      ? checks.length
+        ? 'maybe'
+        : 'apply'
+      : score >= t.maybe
+        ? 'maybe'
+        : 'skip';
+
+  // One line, most important first: why it is out, what to check, else what it has going for it.
+  const strengths = [
+    ...factors
+      .map((f, i) => ({ f, points: signals[i]!.points }))
+      .filter(({ f, points }) => f.short && points > 0 && ratingOf(f.value) !== 'none')
+      .sort((a, b) => b.points - a.points)
+      .map(({ f }) => f.short!),
+    ...(visa ? ['visa friendly'] : []),
+  ];
+  const summary = outs.length
+    ? `Out: ${outs[0]}`
+    : checks.length && score >= t.apply
+      ? `Check first: ${checks[0]}`
+      : [...new Set(strengths)].slice(0, 4).join(', ') || 'No strong signals';
 
   return {
     score,
     verdict,
-    breakdown: {
-      version: 1,
-      summary: [...new Set(summary)].slice(0, 4).join(', ') || 'No strong signals',
-      signals,
-    },
+    breakdown: { version: 2, summary, signals },
     eligibilityNotes: notes.length ? notes.join('\n') : null,
   };
 }

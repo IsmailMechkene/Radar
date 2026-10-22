@@ -112,17 +112,23 @@ export type OpportunitySourceRow = z.output<typeof opportunitySourceRowSchema>;
 
 /**
  * Explainable score (SPEC section 6). Written by the rules engine into score_breakdown_json;
- * the UI shows every signal as a bar. `summary` is the one-line reason shown under a row title.
+ * `summary` is the one-line reason shown under a row title. Version 1 (point weights) has signals
+ * without `kind`; it stays readable until the posting is re-scored.
  */
 export const scoreSignalSchema = z.object({
   id: z.string().min(1),
+  /** Version 2: a weighted factor, a flat bonus, a reason it is out, or something to check. */
+  kind: z.enum(['factor', 'bonus', 'out', 'check']).optional(),
   label: z.string().min(1),
   detail: z.string(),
-  /** Positive for matches, negative for penalties. */
+  /** Factors only. */
+  importance: z.enum(['off', 'low', 'normal', 'high']).optional(),
+  rating: z.enum(['strong', 'partial', 'none']).optional(),
+  /** Points added to the score (negative only in version 1 penalties). */
   points: z.number(),
 });
 export const scoreBreakdownSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   summary: z.string(),
   signals: z.array(scoreSignalSchema),
 });

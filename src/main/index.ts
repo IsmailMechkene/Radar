@@ -360,7 +360,7 @@ async function rescoreJob(
     if (scope === 'all') scoredDay = localDay(database, now);
     const v = r.byVerdict;
     console.log(
-      `[radar] re-scored ${r.scored}${scope === 'changed' ? ' changed' : ''} (${why}): ${v.apply} apply, ${v.maybe} maybe, ${v.needs_review} needs review, ${v.skip} skip`,
+      `[radar] re-scored ${r.scored}${scope === 'changed' ? ' changed' : ''} (${why}): ${v.apply} apply, ${v.maybe} maybe, ${v.skip} skip`,
     );
     return r;
   } catch (err) {

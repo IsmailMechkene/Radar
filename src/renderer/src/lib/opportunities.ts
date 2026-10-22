@@ -1,6 +1,6 @@
 // Pure view logic for the Opportunities page: deadline chips, views, filters, sorting, "new"
 // detection and the copy-for-review text. Unit tested; no DOM or React.
-import type { OpportunityDetail, OpportunityListItem } from '../../../core/db/schemas';
+import type { OpportunityDetail, OpportunityListItem, ScoreSignal } from '../../../core/db/schemas';
 import { calendarDaysBetween, formatLongDate, formatShortDate } from './dates';
 
 type Item = OpportunityListItem;
@@ -265,17 +265,30 @@ export const SORTS = [
 export type SortId = (typeof SORTS)[number]['id'];
 
 const byNewest = (a: Item, b: Item) => b.first_seen_at.localeCompare(a.first_seen_at);
+/** A known deadline before none; the earlier one first. */
+const byDeadline = (a: Item, b: Item) =>
+  a.deadline_at === b.deadline_at
+    ? 0
+    : !a.deadline_at
+      ? 1
+      : !b.deadline_at
+        ? -1
+        : a.deadline_at.localeCompare(b.deadline_at);
+/** Not scored yet sits between Maybe and Skip. */
+const VERDICT_RANK: Record<string, number> = { apply: 0, maybe: 1, needs_review: 1, skip: 3 };
+const verdictRank = (i: Item) => (i.verdict ? (VERDICT_RANK[i.verdict] ?? 2) : 2);
 
 export function sortItems(items: readonly Item[], sort: SortId): Item[] {
   const out = [...items];
   switch (sort) {
     case 'score':
-      // Skipped rows keep their real score for review, but rank after everything else so a
-      // filtered-out job never sits between strong matches.
+      // Verdict first: Apply, then Maybe (a high score held for a check stays under Apply), then
+      // Skip, which keeps its real score for review. Equal scores: the nearer deadline, then newest.
       return out.sort(
         (a, b) =>
-          Number(a.verdict === 'skip') - Number(b.verdict === 'skip') ||
+          verdictRank(a) - verdictRank(b) ||
           (b.score ?? -1) - (a.score ?? -1) ||
+          byDeadline(a, b) ||
           byNewest(a, b),
       );
     case 'deadline':
@@ -334,6 +347,36 @@ export const VERDICT_HEADLINES: Record<Verdict, string> = {
   skip: 'Weak match',
 };
 
+/** "Out" when a rule put the posting out, else the verdict's headline. */
+export function scoreHeadline(d: Pick<OpportunityDetail, 'verdict' | 'breakdown'>): string {
+  if (!d.verdict) return 'Not scored yet';
+  if (d.breakdown?.signals.some((s) => s.kind === 'out')) return 'Out';
+  return VERDICT_HEADLINES[d.verdict];
+}
+
+export const IMPORTANCE_LABELS = {
+  off: 'Off',
+  low: 'Low importance',
+  normal: 'Normal importance',
+  high: 'High importance',
+} as const;
+export const RATING_LABELS = { strong: 'Strong', partial: 'Partial', none: 'None' } as const;
+
+const KIND_ORDER = { out: 0, check: 1, factor: 2, bonus: 3 } as const;
+
+/**
+ * Score card order. Version 2: why it is out, what to check, the factors by points, then bonuses.
+ * Version 1 (until re-scored): biggest contributions first, penalties last.
+ */
+export function orderedSignals(b: OpportunityDetail['breakdown']): ScoreSignal[] {
+  if (!b) return [];
+  if (b.version === 1) return [...b.signals].sort((x, y) => y.points - x.points);
+  return [...b.signals].sort(
+    (x, y) =>
+      KIND_ORDER[x.kind ?? 'factor'] - KIND_ORDER[y.kind ?? 'factor'] || y.points - x.points,
+  );
+}
+
 export interface EligibilityNote {
   label: string;
   detail: string;
@@ -373,8 +416,13 @@ export function deepReviewText(d: OpportunityDetail, ctx: Pick<Ctx, 'now' | 'tim
   }
   if (d.breakdown?.signals.length) {
     for (const s of d.breakdown.signals) {
+      if (s.kind === 'out' || s.kind === 'check') {
+        lines.push(`- ${s.kind === 'out' ? 'Out' : 'Check first'}: ${s.detail}`);
+        continue;
+      }
       const pts = s.points > 0 ? `+${s.points}` : `${s.points}`;
-      lines.push(`- ${s.label}: ${pts}${s.detail ? ` (${s.detail})` : ''}`);
+      const detail = [s.rating && RATING_LABELS[s.rating], s.detail].filter(Boolean).join(' · ');
+      lines.push(`- ${s.label}: ${pts}${detail ? ` (${detail})` : ''}`);
     }
   }
   const notes = parseEligibilityNotes(d.eligibility_notes);

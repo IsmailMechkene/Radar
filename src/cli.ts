@@ -274,7 +274,7 @@ function rescoreDb(db: ReturnType<typeof openDatabase>): string {
   extractDeadlines(db, getSetting(db, 'timezone'));
   const r = rescoreAll(db, rules, profileFromSettings(getAllSettings(db)), new Date());
   const v = r.byVerdict;
-  return `Scored ${r.scored}: ${v.apply} apply, ${v.maybe} maybe, ${v.needs_review} needs review, ${v.skip} skip`;
+  return `Scored ${r.scored}: ${v.apply} apply, ${v.maybe} maybe, ${v.skip} skip`;
 }
 
 async function rescoreCommand(args: Args): Promise<number> {

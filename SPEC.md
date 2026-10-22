@@ -110,29 +110,32 @@ Politeness: User-Agent identifies the app, 1 request/second per host, cache with
 
 ## 6. Rules engine (no LLM)
 
-All lists live in `seeds/rules.json` and are editable in the UI.
+All lists live in `seeds/rules.json` (version 2) and are editable in the UI. Filter first, then rank. Version 1 rules (point weights), saved or synced, are converted on read: every list is kept, weights become default importances.
 
-Hard filters (drop to `skip`, keep the row so it can be reviewed):
-- Title excludes: senior, staff, principal, lead, manager, director, "5+ years", "PhD required".
+Out (verdict `skip`, keep the row so it can be reviewed, with the reason as the summary, e.g. "Out: “Senior” in title"):
+- Title words: senior, staff, principal, lead, manager, director, "5+ years", PhD… (lead and manager are allowed in internship/PFE/program titles, as a partial role match).
 - Not an internship/student role and the user toggled "internships only".
-- Explicit work-authorization lock the user cannot meet (phrases like "must be authorized to work in", "no visa sponsorship", "EU citizens only", "US persons only"). These go to `needs_review` instead of `skip` when the text is ambiguous.
+- Work authorization that excludes the user ("US persons only", "no visa sponsorship", "Canada-based applicants only").
+- A required language the user does not work in ("fluent German required").
+- On-site/hybrid when the user wants remote only, remote when they want on-site only.
+- The deadline has passed.
 
-Weighted score 0-100:
+Ranked score 0-100: four factors, each rated Strong (1), Partial (1/3 for a role or internship, up to 2/3 for skills) or None, weighted by an importance the user sets (Off 0, Low 1, Normal 2, High 3); a factor's points are `100 × weight × rating / sum of weights`.
 
-| Signal | Points |
-|---|---|
-| Role keywords in title (ai, ml, machine learning, backend, full-stack, software engineer, intern, stage, PFE) | up to +30 |
-| Stack keywords in description (Python, TypeScript, FastAPI, Node, React, PyTorch, LLM, RAG, Postgres) | up to +15 |
-| Internship / student / summer 2027 / 8 weeks / 2 months | up to +20 |
-| Remote or English-speaking location preference match | up to +10 |
-| Visa sponsorship or "international students welcome" | +10 |
-| Source is on the curated watchlist | +5 |
-| Posted within 14 days | +5 |
-| Deadline known and more than 14 days away | +5 |
-| Penalties: senior-ish words, language requirement the user lacks (e.g. "fluent German required"), onsite country with no visa path | up to -40 |
+| Factor | Strong | Partial | Default importance |
+|---|---|---|---|
+| Role (title keywords in groups marked strong or partial; the user's roles from Settings are strong) | AI/ML or software title | engineering title | High |
+| Skills (keywords in the posting) | 3 or more | 1–2 | Normal |
+| Internship | internship, PFE, program | junior role or a student word | Low |
+| Location (a target region 60%, the workplace preference 40%) | region and preferred workplace | one of them | Low |
 
-Store `score_breakdown_json` so the UI can show exactly why an item scored what it did (explainability is a requirement).
-Thresholds: `>=65 apply`, `40-64 maybe`, `<40 skip`; anything with an ambiguous eligibility phrase is forced to `needs_review`.
+Bonuses on top: visa sponsorship or relocation mentioned +10, watchlist company +5. Freshness and a future deadline do not add points; the list breaks equal scores by the nearer deadline, then the newest.
+
+Thresholds from one Strictness setting: Relaxed (apply 55, maybe 30), Normal (65, 40), Strict (75, 50). Below maybe is `skip`.
+
+Checks (written to `eligibility_notes`): unclear work authorization ("must be authorized to work"), a GPA requirement, years of experience asked, a posting not in English or French. A check holds a score above Apply at `maybe` ("Check first: …"); `needs_review` is no longer produced. A school agreement is only noted.
+
+Store `score_breakdown_json` (version 2: every factor with its importance, rating and points, bonuses, out reasons and checks) so the UI can show exactly why an item scored what it did (explainability is a requirement).
 
 GPA rules: parse "GPA 3.5/4" style requirements and compare with a configurable conversion of 15/20 (store the user's own conversion and mark as "unverified"). If the requirement is above the converted value, flag `eligibility_notes` rather than silently skipping.
 
@@ -207,8 +210,8 @@ Test: each adapter parses its fixture into `RawItem[]`; a live smoke test passes
 **M3 Dedupe and storage.** Upsert by dedupe key, track `first_seen_at`/`last_seen_at`, mark `closed_at` when an item disappears.
 Test: scanning the same fixture twice yields zero new rows; a removed posting gets `closed_at`.
 
-**M4 Rules engine.** Filters, weighted score, breakdown, verdicts, GPA rule.
-Test: a table of at least 30 labelled sample postings (apply / maybe / skip / needs_review) all classified as labelled; changing a weight in Rules changes the result after re-score.
+**M4 Rules engine.** Out rules, factors weighted by importance, breakdown, verdicts, checks, GPA rule.
+Test: a table of at least 30 labelled sample postings (apply / maybe / skip, and which are held by a check) all classified as labelled; changing a rule in Rules changes the result after re-score.
 
 **M5 Deadline and reminder engine.** Date parser (EN/FR), confirmed vs expected, reminder schedule, follow-ups, snooze, page-change alerts.
 Test (with an injectable clock): at T-30/14/7/2/0 exactly one reminder fires each; a reminder missed while the app was off fires on next start; marking a pipeline row Sent creates follow-ups at +7 and +14; a changed page hash raises exactly one alert.

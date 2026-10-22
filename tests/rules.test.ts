@@ -6,6 +6,7 @@ import { getOpportunityDetail, upsertOpportunity } from '../src/core/db/opportun
 import { insertSource } from '../src/core/db/sources';
 import { loadSampleData } from '../src/core/dev/sample';
 import {
+  BONUS_POINTS,
   compileRules,
   fold,
   originalSpan,
@@ -16,6 +17,7 @@ import {
 import { profileFromSettings, SCORING_SETTING_KEYS } from '../src/core/rules/profile';
 import { rescoreAll } from '../src/core/rules/rescore';
 import { parseRules, type Rules } from '../src/core/rules/schema';
+import { STRICTNESS } from '../src/core/rules/thresholds';
 import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import { tempDb } from './helpers';
 
@@ -29,7 +31,9 @@ const profile: ScoringProfile = profileFromSettings(DEFAULT_SETTINGS);
 
 interface LabelledCase extends Omit<ScoringInput, 'posted_at' | 'first_seen_at' | 'deadline_at'> {
   id: string;
-  expected: 'apply' | 'maybe' | 'needs_review' | 'skip';
+  expected: 'apply' | 'maybe' | 'skip';
+  /** Held at Maybe by an eligibility check. */
+  check?: boolean;
   posted_days_ago: number;
 }
 const labelled = (read('fixtures/rules/labelled-postings.json') as { cases: LabelledCase[] }).cases;
@@ -39,112 +43,156 @@ function input(c: LabelledCase): ScoringInput {
   return { ...c, posted_at: posted, first_seen_at: posted, deadline_at: null };
 }
 const byId = (id: string) => labelled.find((c) => c.id === id)!;
+const score = (o: ScoringInput, p: ScoringProfile = profile, c = compiled) =>
+  scoreOpportunity(o, c, p, NOW);
+const kinds = (r: ReturnType<typeof score>, kind: string) =>
+  r.breakdown.signals.filter((s) => s.kind === kind);
 
 describe('rules file', () => {
-  it('seeds/rules.json is valid and thresholds follow SPEC', () => {
-    expect(rules.thresholds).toEqual({ apply: 65, maybe: 40 });
-    expect(() => parseRules({ ...rulesRaw, thresholds: { apply: 30, maybe: 60 } })).toThrow();
+  it('seeds/rules.json is valid; strictness picks the thresholds', () => {
+    expect(rules.strictness).toBe('normal');
+    expect(STRICTNESS[rules.strictness]).toEqual({ apply: 65, maybe: 40 });
+    expect(() => parseRules({ ...rulesRaw, strictness: 'loose' })).toThrow();
     expect(() => parseRules({ ...rulesRaw, extra: 1 })).toThrow();
+  });
+
+  it('converts version 1 rules (saved or synced) and keeps every list', () => {
+    // The last version 1 seed converts to exactly today's seed.
+    expect(parseRules(read('fixtures/rules/rules-v1.json'))).toEqual(rules);
   });
 });
 
 describe('labelled postings (SPEC M4)', () => {
-  it('has at least 30 labelled postings covering every verdict', () => {
+  it('has at least 30 labelled postings covering every verdict and the checks', () => {
     expect(labelled.length).toBeGreaterThanOrEqual(30);
-    expect(new Set(labelled.map((c) => c.expected))).toEqual(
-      new Set(['apply', 'maybe', 'needs_review', 'skip']),
-    );
+    expect(new Set(labelled.map((c) => c.expected))).toEqual(new Set(['apply', 'maybe', 'skip']));
+    expect(labelled.some((c) => c.check)).toBe(true);
   });
 
   it.each(labelled.map((c) => [c.id, c] as const))('%s', (_id, c) => {
-    const r = scoreOpportunity(input(c), compiled, profile, NOW);
+    const r = score(input(c));
     expect(r.verdict).toBe(c.expected);
+    expect(kinds(r, 'check').length > 0).toBe(c.check ?? false);
   });
 });
 
 describe('scoring details', () => {
-  it('signals add up to the score and the summary explains it', () => {
-    const r = scoreOpportunity(input(byId('ml-intern-paris-visa')), compiled, profile, NOW);
-    expect(r.breakdown.signals.reduce((n, s) => n + s.points, 0)).toBe(r.score);
-    expect(r.breakdown.signals.map((s) => s.id)).toEqual([
-      'role',
-      'student',
-      'stack',
-      'location',
-      'visa',
-      'watchlist',
-      'fresh',
-      'deadline',
+  it('four factors weighted by importance, bonuses on top; the summary explains it', () => {
+    const r = score(input(byId('ml-intern-paris-visa')));
+    expect(r.breakdown.version).toBe(2);
+    expect(kinds(r, 'factor').map((s) => [s.id, s.importance, s.rating])).toEqual([
+      ['role', 'high', 'strong'],
+      ['internship', 'low', 'strong'],
+      ['skills', 'normal', 'strong'],
+      ['location', 'low', 'strong'],
     ]);
-    expect(r.breakdown.summary).toBe('AI/ML title, internship, Python + PyTorch, remote');
-    expect(r.breakdown.signals.find((s) => s.id === 'visa')?.detail).toBe('“We sponsor”');
+    expect(kinds(r, 'bonus').map((s) => [s.id, s.points, s.detail])).toEqual([
+      ['visa', 10, '“We sponsor”'],
+      ['watchlist', 5, 'On your watchlist'],
+    ]);
+    expect(r.breakdown.summary).toBe('AI/ML title, Python + PyTorch, internship, remote');
+    // Factors alone add up to the score when no bonus applies.
+    const plain = score(input(byId('frontend-intern-paris')));
+    expect(plain.breakdown.signals.reduce((n, s) => n + s.points, 0)).toBe(plain.score);
   });
 
-  it('penalties are capped at 40 in total', () => {
-    const r = scoreOpportunity(
-      {
-        ...input(byId('senior-ml-engineer')),
-        description: 'Fluent German required. 7+ years of experience.',
-        language: 'other',
-      },
-      compiled,
-      { ...profile, remotePreference: 'remote_only' },
-      NOW,
-    );
-    const penalty = r.breakdown.signals
-      .filter((s) => s.points < 0)
-      .reduce((n, s) => n + s.points, 0);
-    expect(penalty).toBe(-40);
+  it('importance moves the score; Off removes a factor', () => {
+    const base = input(byId('data-engineer-intern-tunis'));
+    const offLocation = structuredClone(rules);
+    offLocation.factors.location.importance = 'off';
+    const before = score(base);
+    const after = score(base, profile, compileRules(offLocation));
+    expect(kinds(after, 'factor').find((s) => s.id === 'location')!.points).toBe(0);
+    expect(after.score).not.toBe(before.score);
+    const allOff = structuredClone(rules);
+    for (const f of Object.values(allOff.factors)) f.importance = 'off';
+    // Only the watchlist bonus is left (Entrelacs).
+    expect(score(base, profile, compileRules(allOff)).score).toBe(BONUS_POINTS.watchlist);
   });
 
-  it('writes eligibility flags instead of hiding postings', () => {
-    const gpa = scoreOpportunity(input(byId('ugrip-gpa')), compiled, profile, NOW);
+  it('out reasons lead the summary; out postings keep a score for sorting', () => {
+    const senior = score(input(byId('senior-ml-engineer')));
+    expect(senior.verdict).toBe('skip');
+    expect(senior.breakdown.summary).toBe('Out: “Senior” in title');
+    expect(senior.score).toBeGreaterThan(0);
+    const lock = score(input(byId('us-persons-only')));
+    expect(kinds(lock, 'out').map((s) => s.detail)).toEqual([
+      'Work authorization: “US persons only”',
+    ]);
+    const passed = score({
+      ...input(byId('frontend-intern-paris')),
+      deadline_at: new Date(NOW.getTime() - 86_400_000).toISOString(),
+    });
+    expect(passed.breakdown.summary).toBe('Out: Deadline passed');
+  });
+
+  it('a check holds a high score at Maybe and says what to check', () => {
+    const gpa = score(input(byId('ugrip-gpa')));
+    expect(gpa.score).toBeGreaterThanOrEqual(65);
+    expect(gpa.verdict).toBe('maybe');
+    expect(gpa.breakdown.summary).toBe('Check first: GPA: “CGPA of 3.5/4” asked');
     expect(gpa.eligibilityNotes).toBe(
       'GPA requirement: “CGPA of 3.5/4” requested. Your 15/20 is unverified',
     );
-    const auth = scoreOpportunity(input(byId('authorized-to-work-us')), compiled, profile, NOW);
+    const auth = score(input(byId('authorized-to-work-us')));
     expect(auth.eligibilityNotes).toBe(
       'Work authorization: “must be authorized to work” may exclude you',
     );
-    const pfe = scoreOpportunity(input(byId('pfe-rl-tunis-watchlist')), compiled, profile, NOW);
+    const pfe = score(input(byId('pfe-rl-tunis-watchlist')));
     expect(pfe.eligibilityNotes).toBe(
       'School agreement: “Convention de stage” mentioned. Check with your school before applying',
     );
-    expect(pfe.verdict).toBe('apply'); // an agreement note is information, not a blocker
-    const lock = scoreOpportunity(input(byId('us-persons-only')), compiled, profile, NOW);
-    expect(lock.breakdown.signals.find((s) => s.id === 'filter')?.detail).toBe(
-      'Work authorization: “US persons only”',
-    );
+    expect(pfe.verdict).toBe('apply'); // an agreement note is information, not a check
   });
 
-  it('search mode "all" keeps regular jobs; "internships" skips them', () => {
+  it('strictness moves where Apply starts', () => {
+    const devops = input(byId('devops-intern-warsaw'));
+    expect(score(devops).verdict).toBe('maybe');
+    const relaxed = compileRules({ ...rules, strictness: 'relaxed' });
+    expect(score(devops, profile, relaxed).verdict).toBe('apply');
+    const strict = compileRules({ ...rules, strictness: 'strict' });
+    const ds = input(byId('right-to-work-uk'));
+    expect(score(ds).verdict).toBe('maybe');
+    expect(score(ds, profile, strict).verdict).toBe('skip');
+  });
+
+  it('search mode "all" keeps regular jobs; "internships" puts them out', () => {
     const job = input(byId('fulltime-backend-not-internship'));
-    expect(scoreOpportunity(job, compiled, profile, NOW).verdict).toBe('skip');
-    const all = scoreOpportunity(job, compiled, { ...profile, searchMode: 'all' }, NOW);
-    expect(all.verdict).toBe('maybe');
-    expect(all.breakdown.signals.some((s) => s.id === 'filter')).toBe(false);
+    expect(score(job).verdict).toBe('skip');
+    const all = score(job, { ...profile, searchMode: 'all' });
+    expect(all.verdict).toBe('apply');
+    expect(kinds(all, 'out')).toEqual([]);
   });
 
-  it('student titles may contain "manager" but never "senior"', () => {
-    expect(
-      scoreOpportunity(input(byId('product-manager-intern-allowed')), compiled, profile, NOW)
-        .verdict,
-    ).toBe('maybe');
+  it('a remote-only or on-site-only preference puts the other workplace out', () => {
+    const onsite = input(byId('cv-research-intern-london-visa'));
+    expect(score(onsite, { ...profile, remotePreference: 'remote_only' }).breakdown.summary).toBe(
+      'Out: on-site (you want remote only)',
+    );
+    const remote = input(byId('backend-intern-remote-eu'));
+    expect(score(remote, { ...profile, remotePreference: 'onsite_only' }).verdict).toBe('skip');
+  });
+
+  it('student titles may contain "manager" (a partial role) but never "senior"', () => {
+    const pm = score(input(byId('product-manager-intern-allowed')));
+    expect(pm.verdict).toBe('maybe');
+    expect(kinds(pm, 'factor')[0]).toMatchObject({
+      rating: 'partial',
+      detail: '“AI” in title, but a “Manager” role',
+    });
     const seniorIntern = { ...input(byId('ml-intern-paris-visa')), title: 'Senior ML Intern' };
-    expect(scoreOpportunity(seniorIntern, compiled, profile, NOW).verdict).toBe('skip');
+    expect(score(seniorIntern).verdict).toBe('skip');
   });
 
   it('matches accents both ways and on word boundaries', () => {
     expect(fold('Développeur Back-End')).toBe('developpeur back-end');
     const fr = { ...input(byId('software-intern-sfax')), title: 'Developpeur backend stagiaire' };
-    expect(
-      scoreOpportunity(fr, compiled, profile, NOW).breakdown.signals[0]!.points,
-    ).toBeGreaterThan(0);
+    expect(score(fr).breakdown.signals[0]!.points).toBeGreaterThan(0);
     const internal = {
       ...input(byId('fulltime-backend-not-internship')),
       title: 'Internal Tools Specialist',
     };
-    expect(scoreOpportunity(internal, compiled, profile, NOW).breakdown.signals[0]!.points).toBe(0);
+    expect(score(internal).breakdown.signals[0]!.points).toBe(0);
   });
 
   it('quotes matched terms from the original text when fold changes the length', () => {
@@ -156,26 +204,18 @@ describe('scoring details', () => {
     expect(originalSpan(text, folded, folded.indexOf('fine'), 4)).toBe('ﬁne');
     expect(originalSpan('Plain Python', 'plain python', 6, 6)).toBe('Python');
     const o = { ...input(byId('ml-intern-paris-visa')), description: text };
-    expect(scoreOpportunity(o, compiled, profile, NOW).breakdown.summary).toContain(
-      'Python + PyTorch',
-    );
+    expect(score(o).breakdown.summary).toContain('Python + PyTorch');
   });
 
-  it('a deadline more than 14 days away adds points; a near one does not', () => {
+  it('freshness and a future deadline no longer move the score', () => {
     const base = input(byId('frontend-intern-paris'));
-    const later = scoreOpportunity(
-      { ...base, deadline_at: new Date(NOW.getTime() + 30 * 86_400_000).toISOString() },
-      compiled,
-      profile,
-      NOW,
-    );
-    const soon = scoreOpportunity(
-      { ...base, deadline_at: new Date(NOW.getTime() + 5 * 86_400_000).toISOString() },
-      compiled,
-      profile,
-      NOW,
-    );
-    expect(later.score - soon.score).toBe(5);
+    const later = score({
+      ...base,
+      deadline_at: new Date(NOW.getTime() + 30 * 86_400_000).toISOString(),
+    });
+    const old = score({ ...base, posted_at: '2025-01-01T00:00:00.000Z' });
+    expect(later.score).toBe(score(base).score);
+    expect(old.score).toBe(score(base).score);
   });
 
   it('settings keys that change scores', () => {
@@ -218,17 +258,17 @@ describe('rescoreAll', () => {
     ).opportunity.id;
   }
 
-  it('changing a weight changes the verdict after re-score (SPEC M4)', () => {
+  it('changing the rules changes the verdict after re-score (SPEC M4)', () => {
     const id = store(byId('data-engineer-intern-tunis'));
     expect(rescoreAll(t.db, compiled, profile, NOW).byVerdict.maybe).toBe(1);
     expect(getOpportunityDetail(t.db, id)!.verdict).toBe('maybe');
 
     const heavier: Rules = structuredClone(rules);
-    heavier.role.groups.find((g) => g.label === 'Engineering title')!.points = 30;
+    heavier.factors.role.groups.find((g) => g.label === 'Engineering title')!.match = 'strong';
     rescoreAll(t.db, compileRules(heavier), profile, NOW);
     const after = getOpportunityDetail(t.db, id)!;
     expect(after.verdict).toBe('apply');
-    expect(after.breakdown?.signals[0]).toMatchObject({ id: 'role', points: 30 });
+    expect(after.breakdown?.signals[0]).toMatchObject({ id: 'role', rating: 'strong' });
   });
 
   it('stores flags, is idempotent and leaves development sample rows alone', () => {
@@ -238,7 +278,7 @@ describe('rescoreAll', () => {
     const first = rescoreAll(t.db, compiled, profile, NOW);
     expect(first.scored).toBe(1);
     const row = getOpportunityDetail(t.db, id)!;
-    expect(row.verdict).toBe('needs_review');
+    expect(row.verdict).toBe('maybe');
     expect(row.eligibility_notes).toMatch(/^GPA requirement/);
     expect(rescoreAll(t.db, compiled, profile, NOW)).toEqual(first);
     const sampleScores = t.db

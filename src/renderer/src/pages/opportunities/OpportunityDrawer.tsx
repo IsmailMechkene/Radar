@@ -12,7 +12,6 @@ import {
   Star,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { VERDICT_THRESHOLDS } from '../../../../core/rules/thresholds';
 import type { OpportunityDetail } from '../../../../shared/ipc';
 import { Badge, VerdictBadge } from '../../../components/Badge';
 import { Banner } from '../../../components/Banner';
@@ -27,11 +26,14 @@ import { formatLongDate, formatShortDate, shortAge } from '../../lib/dates';
 import {
   deadlineChip,
   deepReviewText,
+  IMPORTANCE_LABELS,
   monogram,
   monogramHue,
+  orderedSignals,
   parseEligibilityNotes,
+  RATING_LABELS,
   REMOTE_LABELS,
-  VERDICT_HEADLINES,
+  scoreHeadline,
   wordCount,
   type Ctx,
 } from '../../lib/opportunities';
@@ -62,9 +64,10 @@ function CardTitle({ children }: { children: ReactNode }) {
   return <h3 className="m-0 text-headline font-semibold">{children}</h3>;
 }
 
+const RATING_TONE = { strong: 'text-green', partial: 'text-amber', none: 'text-fg-3' } as const;
+
 function ScoreCard({ d }: { d: OpportunityDetail }) {
-  // Biggest contributions first, penalties last (design order).
-  const signals = [...(d.breakdown?.signals ?? [])].sort((a, b) => b.points - a.points);
+  const signals = orderedSignals(d.breakdown);
   const max = Math.max(1, ...signals.map((s) => Math.abs(s.points)));
   return (
     <Card className="p-4.5">
@@ -75,11 +78,13 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
             Score breakdown
           </div>
           <div className="mt-0.5 text-title-3 font-semibold tracking-title-3">
-            {d.verdict ? VERDICT_HEADLINES[d.verdict] : 'Not scored yet'}
+            {scoreHeadline(d)}
           </div>
           <div className="mt-0.5 text-subhead text-fg-2">
             {d.breakdown
-              ? `Apply at ${VERDICT_THRESHOLDS.apply} or more. Scored by ${signals.length} plain rules.`
+              ? d.breakdown.version === 2
+                ? d.breakdown.summary
+                : `Scored by ${signals.length} plain rules.`
               : 'Scores are computed by the rules engine.'}
           </div>
         </div>
@@ -89,16 +94,42 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
       </div>
       {signals.length > 0 && (
         <ul className="m-0 mt-4.5 flex list-none flex-col gap-2.75 hairline-t border-line p-0 pt-4">
-          {signals.map((s) => {
+          {signals.map((s, i) => {
+            if (s.kind === 'out' || s.kind === 'check') {
+              return (
+                <li key={i} className="grid grid-cols-[150px_minmax(0,1fr)] items-center gap-3">
+                  <div
+                    className={cn(
+                      'text-body font-semibold',
+                      s.kind === 'out' ? 'text-red' : 'text-amber',
+                    )}
+                  >
+                    {s.kind === 'out' ? 'Out' : 'Check first'}
+                  </div>
+                  <div className="min-w-0 text-subhead text-fg-2">{s.detail}</div>
+                </li>
+              );
+            }
             const tone = s.points > 0 ? 'pos' : s.points < 0 ? 'neg' : 'zero';
             return (
-              <li
-                key={s.id}
-                className="grid grid-cols-[150px_minmax(0,1fr)_36px] items-center gap-3"
-              >
+              <li key={i} className="grid grid-cols-[150px_minmax(0,1fr)_36px] items-center gap-3">
                 <div className="min-w-0">
-                  <div className="text-body font-medium">{s.label}</div>
-                  <div className="truncate text-caption-2 text-fg-3">{s.detail}</div>
+                  <div className="text-body font-medium">
+                    {s.label}
+                    {s.importance && (
+                      <span className="ml-1.5 text-caption-2 font-normal text-fg-3">
+                        {IMPORTANCE_LABELS[s.importance]}
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-caption-2 text-fg-3" title={s.detail}>
+                    {s.rating && (
+                      <span className={cn('font-semibold', RATING_TONE[s.rating])}>
+                        {RATING_LABELS[s.rating]} ·{' '}
+                      </span>
+                    )}
+                    {s.detail}
+                  </div>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-fill" aria-hidden="true">
                   <div

@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, RefreshCw, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { PreviewItem, Rules, RulesState } from '../../../shared/ipc';
-import { VerdictBadge } from '../../components/Badge';
+import { VerdictBadge, type Verdict } from '../../components/Badge';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -9,25 +9,30 @@ import { TextInput } from '../../components/Input';
 import { Chip } from '../../components/Pill';
 import { ScoreRing } from '../../components/ScoreRing';
 import { Skeleton } from '../../components/Skeleton';
-import { Slider } from '../../components/Slider';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { cn } from '../../components/lib/cn';
 import { notifyDataChanged } from '../lib/data-events';
+import { VERDICT_LABELS } from '../lib/opportunities';
 import {
   canRemove,
+  FACTORS,
+  IMPORTANCE_SEGMENTS,
   listById,
   rescoreSummary,
   roleGroupList,
   sameRules,
   scorePreview,
-  setGroupPoints,
-  setThreshold,
+  setGroupMatch,
+  setImportance,
+  setStrictness,
   signed,
+  STRICTNESS_SEGMENTS,
   verdictReason,
-  weightsIn,
   type ListDef,
-  type WeightDef,
 } from '../lib/rules';
+import { BONUS_POINTS } from '../../../core/rules/engine';
+import { STRICTNESS } from '../../../core/rules/thresholds';
 import { profileFromSettings } from '../../../core/rules/profile';
 import { cleanIpcError } from '../lib/settings-helpers';
 import { useSettings } from '../state/settings';
@@ -152,51 +157,65 @@ function ListPanel({ children }: { children: ReactNode }) {
   return <div className="mb-2 rounded-xl bg-fill px-3 py-2.5">{children}</div>;
 }
 
-const minus = (v: number) => (v === 0 ? '0' : `−${v}`);
-
-interface RowProps {
-  w: WeightDef;
-  draft: Rules;
-  saved: Rules;
-  onChange: (r: Rules) => void;
-  open: string | null;
-  onToggle: (id: string) => void;
+function ChangedDot() {
+  return (
+    <span
+      aria-label="changed"
+      className="ml-1.5 inline-block size-1.5 rounded-full bg-accent align-middle"
+    />
+  );
 }
 
 /**
- * One weight. Bonuses are edited as they are stored; penalties by their strength (dragging right
- * makes the penalty bigger) and shown in red as negative points. A weight that applies to a list
- * (stack keywords, watchlist) shows the list's size and opens it in place.
+ * One rule: label and description, an optional control (importance, Strong/Partial), and the list
+ * it uses, folded behind its size. A small accent dot marks a row that differs from the saved rules.
  */
-function WeightRow({ w, draft, saved, onChange, open, onToggle }: RowProps) {
-  const list = w.list ? listById(w.list) : undefined;
-  const penalty = w.section === 'penalty';
-  const value = w.get(draft);
+function Row({
+  title,
+  description,
+  changed,
+  control,
+  list,
+  draft,
+  onChange,
+  open,
+  onToggle,
+}: {
+  title: string;
+  description: string;
+  changed: boolean;
+  control?: ReactNode;
+  list?: ListDef;
+  draft: Rules;
+  onChange: (r: Rules) => void;
+  open: boolean;
+  onToggle: () => void;
+}) {
   return (
     <div className="hairline-t border-line first:border-0">
-      <Slider
-        layout="compact"
-        label={w.label}
-        description={w.description}
-        tone={penalty ? 'red' : 'accent'}
-        value={penalty ? -value : value}
-        min={penalty ? -w.max : w.min}
-        max={penalty ? -w.min : w.max}
-        format={penalty ? minus : signed}
-        changed={w.get(saved) !== value}
-        onChange={(v) => onChange(w.set(draft, penalty ? -v : v))}
-        trailing={
-          list ? (
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_8.5rem] items-center gap-3.5 py-2">
+        <div className="min-w-0">
+          <div className="truncate text-body font-medium">
+            {title}
+            {changed && <ChangedDot />}
+          </div>
+          <div className="truncate text-footnote text-fg-3" title={description}>
+            {description}
+          </div>
+        </div>
+        <div>{control}</div>
+        <div className="flex justify-end">
+          {list && (
             <ListToggle
               count={list.get(draft).length}
               noun={list.noun}
-              open={open === w.id}
-              onToggle={() => onToggle(w.id)}
+              open={open}
+              onToggle={onToggle}
             />
-          ) : null
-        }
-      />
-      {list && open === w.id && (
+          )}
+        </div>
+      </div>
+      {list && open && (
         <ListPanel>
           <Keywords list={list} rules={draft} onChange={onChange} />
         </ListPanel>
@@ -205,11 +224,36 @@ function WeightRow({ w, draft, saved, onChange, open, onToggle }: RowProps) {
   );
 }
 
+/** A rule set elsewhere (Settings) or built in: shown so every reason in a result is listed here. */
+function FixedRow({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="hairline-t border-line py-2 first:border-0">
+      <div className="text-body font-medium">{title}</div>
+      <div className="text-footnote text-fg-3">{description}</div>
+    </div>
+  );
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+const MATCH_SEGMENTS = [
+  { value: 'strong', label: 'Strong' },
+  { value: 'partial', label: 'Partial' },
+] as const;
+const OUT_LISTS = ['titleWords', 'allowedInStudentTitles', 'workAuthOut', 'spokenLanguages'];
+const BONUS_LISTS = [
+  ['visa', BONUS_POINTS.visa],
+  ['watchlist', BONUS_POINTS.watchlist],
+] as const;
+const CHECK_LISTS = ['workAuthCheck', 'experience', 'agreement'];
+
 const SECTIONS = [
-  { id: 'rules-verdicts', label: 'Verdicts' },
-  { id: 'rules-role', label: 'Role match' },
+  { id: 'rules-strictness', label: 'Strictness' },
+  { id: 'rules-factors', label: 'What matters' },
+  { id: 'rules-out', label: 'Out' },
   { id: 'rules-bonuses', label: 'Bonuses' },
-  { id: 'rules-penalties', label: 'Penalties' },
+  { id: 'rules-checks', label: 'Checks' },
 ] as const;
 
 export function RulesPage() {
@@ -221,7 +265,7 @@ export function RulesPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  // The one list open for editing (a weight id, "role-<i>" or "excludes"); the rest stay folded.
+  // The one list open for editing (a list id or "role-<i>"); the rest stay folded.
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (id: string) => setOpen((o) => (o === id ? null : id));
 
@@ -304,12 +348,33 @@ export function RulesPage() {
   }
 
   const saved = state.rules;
+  const thresholds = STRICTNESS[draft.strictness];
+  const rowProps = (id: string) => ({
+    draft,
+    onChange: setDraft,
+    open: open === id,
+    onToggle: () => toggle(id),
+  });
+  const listRow = (id: string, control?: ReactNode) => {
+    const l = listById(id)!;
+    return (
+      <Row
+        key={id}
+        title={l.title}
+        description={l.description}
+        changed={!sameList(l.get(saved), l.get(draft))}
+        control={control}
+        list={l}
+        {...rowProps(id)}
+      />
+    );
+  };
   return (
     <div>
       <div className="mb-5 flex items-end justify-between gap-4">
         <PageTitle
           title="Rules"
-          subtitle="Plain scoring rules. Every point on a result traces back to one line here."
+          subtitle="Filter first, then rank. Every reason on a result traces back to one line here."
         />
         <div className="flex gap-2">
           {state.custom && !dirty && (
@@ -362,160 +427,137 @@ export function RulesPage() {
       <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
         <div className="flex flex-col gap-4">
           <Card
-            id="rules-verdicts"
-            title="Verdicts"
+            id="rules-strictness"
+            title="Strictness"
             description="Each posting scores out of 100. Below Maybe is Skip; results are never deleted."
           >
-            <div className="mt-1 mb-1 flex h-7 overflow-hidden rounded-sm text-caption font-semibold">
+            <div className="mt-1 mb-2.5 flex h-7 overflow-hidden rounded-sm text-caption font-semibold">
               <div
                 className="flex items-center bg-gray-soft px-2 text-gray"
-                style={{ width: `${draft.thresholds.maybe}%` }}
+                style={{ width: `${thresholds.maybe}%` }}
               >
                 Skip
               </div>
               <div
                 className="flex items-center bg-amber-soft px-2 text-amber"
-                style={{ width: `${draft.thresholds.apply - draft.thresholds.maybe}%` }}
+                style={{ width: `${thresholds.apply - thresholds.maybe}%` }}
               >
-                Maybe ≥ {draft.thresholds.maybe}
+                Maybe ≥ {thresholds.maybe}
               </div>
               <div className="flex flex-1 items-center bg-green-soft px-2 text-green">
-                Apply ≥ {draft.thresholds.apply}
+                Apply ≥ {thresholds.apply}
               </div>
             </div>
-            <Slider
-              layout="compact"
-              label="Maybe from"
-              value={draft.thresholds.maybe}
-              min={0}
-              max={100}
-              changed={saved.thresholds.maybe !== draft.thresholds.maybe}
-              trailing={null}
-              onChange={(v) => setDraft(setThreshold(draft, 'maybe', v))}
-            />
-            <Slider
-              layout="compact"
-              label="Apply from"
-              value={draft.thresholds.apply}
-              min={0}
-              max={100}
-              changed={saved.thresholds.apply !== draft.thresholds.apply}
-              trailing={null}
-              onChange={(v) => setDraft(setThreshold(draft, 'apply', v))}
+            <Row
+              title="How picky"
+              description="Strict keeps Apply for the best matches; Relaxed shows more"
+              changed={saved.strictness !== draft.strictness}
+              control={
+                <SegmentedControl
+                  label="Strictness"
+                  value={draft.strictness}
+                  segments={STRICTNESS_SEGMENTS}
+                  onChange={(v) => setDraft(setStrictness(draft, v))}
+                />
+              }
+              {...rowProps('strictness')}
             />
           </Card>
 
           <Card
-            id="rules-role"
-            title="Role match"
-            description="Points for what the title says. The best matching group counts, and your roles from Settings count too."
+            id="rules-factors"
+            title="What matters"
+            description="Each factor rates a posting Strong, Partial or None. Importance sets how much it counts."
           >
-            {weightsIn('role').map((w) => (
-              <WeightRow
-                key={w.id}
-                w={w}
-                draft={draft}
-                saved={saved}
-                onChange={setDraft}
-                open={open}
-                onToggle={toggle}
-              />
-            ))}
-            {draft.role.groups.map((g, i) => {
-              const list = roleGroupList(i);
-              const id = `role-${i}`;
-              return (
-                <div key={g.label} className="hairline-t border-line">
-                  <Slider
-                    layout="compact"
-                    label={g.label}
-                    description={summary(g.terms)}
-                    value={g.points}
-                    min={0}
-                    max={40}
-                    format={signed}
-                    changed={saved.role.groups[i]?.points !== g.points}
-                    onChange={(v) => setDraft(setGroupPoints(draft, i, v))}
-                    trailing={
-                      <ListToggle
-                        count={g.terms.length}
-                        noun="keyword"
-                        open={open === id}
-                        onToggle={() => toggle(id)}
+            {FACTORS.map((f) => (
+              <div key={f.id}>
+                <Row
+                  title={f.label}
+                  description={f.description}
+                  changed={
+                    saved.factors[f.id].importance !== draft.factors[f.id].importance ||
+                    (f.list
+                      ? !sameList(listById(f.list)!.get(saved), listById(f.list)!.get(draft))
+                      : false)
+                  }
+                  control={
+                    <SegmentedControl
+                      label={`${f.label} importance`}
+                      value={draft.factors[f.id].importance}
+                      segments={IMPORTANCE_SEGMENTS}
+                      onChange={(v) => setDraft(setImportance(draft, f.id, v))}
+                    />
+                  }
+                  list={f.list ? listById(f.list) : undefined}
+                  {...rowProps(f.id)}
+                />
+                {f.id === 'role' && (
+                  <div className="mb-1.5 ml-4 hairline-l border-line pl-3">
+                    {draft.factors.role.groups.map((g, i) => (
+                      <Row
+                        key={g.label}
+                        title={g.label}
+                        description={summary(g.terms)}
+                        changed={
+                          saved.factors.role.groups[i]?.match !== g.match ||
+                          !sameList(saved.factors.role.groups[i]?.terms ?? [], g.terms)
+                        }
+                        control={
+                          <SegmentedControl
+                            label={`${g.label} match`}
+                            value={g.match}
+                            segments={MATCH_SEGMENTS}
+                            onChange={(v) => setDraft(setGroupMatch(draft, i, v))}
+                          />
+                        }
+                        list={roleGroupList(i)}
+                        {...rowProps(`role-${i}`)}
                       />
-                    }
-                  />
-                  {open === id && (
-                    <ListPanel>
-                      <Keywords list={list} rules={draft} onChange={setDraft} />
-                    </ListPanel>
-                  )}
-                </div>
-              );
-            })}
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </Card>
+
+          <Card
+            id="rules-out"
+            title="Out"
+            description="Any one of these puts a posting out (Skip), with that reason."
+          >
+            {OUT_LISTS.map((id) => listRow(id))}
+            <FixedRow
+              title="Not an internship"
+              description="When Settings > Search mode is internships only"
+            />
+            <FixedRow
+              title="Wrong workplace"
+              description="On-site or hybrid when you want remote only, remote when you want on-site only (Settings)"
+            />
+            <FixedRow title="Deadline passed" description="The posting's deadline is over" />
           </Card>
 
           <Card
             id="rules-bonuses"
             title="Bonuses"
-            description="Points added when a posting has the signal"
+            description="Added on top of the factors when a posting has them."
           >
-            {weightsIn('bonus').map((w) => (
-              <WeightRow
-                key={w.id}
-                w={w}
-                draft={draft}
-                saved={saved}
-                onChange={setDraft}
-                open={open}
-                onToggle={toggle}
-              />
-            ))}
+            {BONUS_LISTS.map(([id, points]) =>
+              listRow(id, <span className="text-body font-semibold text-green">+{points}</span>),
+            )}
           </Card>
 
           <Card
-            id="rules-penalties"
-            title="Penalties"
-            description="Points taken away. Drag right for a bigger penalty."
+            id="rules-checks"
+            title="Checks"
+            description="Not a reason to skip, but Apply waits at Maybe until you have checked."
           >
-            {weightsIn('penalty').map((w) => (
-              <WeightRow
-                key={w.id}
-                w={w}
-                draft={draft}
-                saved={saved}
-                onChange={setDraft}
-                open={open}
-                onToggle={toggle}
-              />
-            ))}
-            <div className="hairline-t border-line">
-              <div className="grid grid-cols-[minmax(0,1fr)_13rem_44px_8.5rem] items-center gap-3.5 py-2">
-                <div className="min-w-0">
-                  <div className="truncate text-body font-medium">
-                    {listById('excludes')!.title}
-                  </div>
-                  <div className="truncate text-footnote text-fg-3">
-                    {listById('excludes')!.description}
-                  </div>
-                </div>
-                <span />
-                <span className="text-right text-body font-semibold text-red">Skip</span>
-                <div className="flex justify-end">
-                  <ListToggle
-                    count={listById('excludes')!.get(draft).length}
-                    noun={listById('excludes')!.noun}
-                    open={open === 'excludes'}
-                    onToggle={() => toggle('excludes')}
-                  />
-                </div>
-              </div>
-              {open === 'excludes' && (
-                <ListPanel>
-                  <Keywords list={listById('excludes')!} rules={draft} onChange={setDraft} />
-                </ListPanel>
-              )}
-            </div>
+            {CHECK_LISTS.map((id) => listRow(id))}
+            <FixedRow
+              title="GPA asked"
+              description="“GPA 3.5/4”, “top 10% of class”: compared with your grade in Settings by you"
+            />
+            <FixedRow title="Posting in another language" description="Not in English or French" />
           </Card>
         </div>
 
@@ -539,7 +581,7 @@ export function RulesPage() {
             </div>
           ) : (
             <ul className="m-0 flex list-none flex-col p-0">
-              {rows.map(({ item, result, delta }) => (
+              {rows.map(({ item, result, delta, verdictChanged }) => (
                 <li
                   key={item.id}
                   className="flex items-center gap-3 py-2.5 hairline-t border-line first:border-0"
@@ -552,14 +594,19 @@ export function RulesPage() {
                     <div className="truncate text-footnote text-fg-2">{item.org}</div>
                     <div
                       className="truncate text-caption text-fg-3"
-                      title={verdictReason(result, draft.thresholds.maybe)}
+                      title={verdictReason(result, thresholds.maybe)}
                     >
-                      {verdictReason(result, draft.thresholds.maybe)}
+                      {verdictReason(result, thresholds.maybe)}
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <VerdictBadge verdict={result.verdict} size="sm" />
-                    {delta !== null && delta !== 0 && (
+                    {verdictChanged && item.verdict && (
+                      <span className="text-caption font-semibold text-accent">
+                        was {VERDICT_LABELS[item.verdict as Verdict] ?? item.verdict}
+                      </span>
+                    )}
+                    {!verdictChanged && delta !== null && delta !== 0 && (
                       <span
                         className={cn(
                           'text-caption font-semibold tabular-nums',

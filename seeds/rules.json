@@ -1,141 +1,216 @@
 {
-  "version": 1,
-  "thresholds": {
-    "apply": 65,
-    "maybe": 40
+  "version": 2,
+  "strictness": "normal",
+  "out": {
+    "titleWords": [
+      "senior",
+      "sr",
+      "staff",
+      "principal",
+      "lead",
+      "manager",
+      "director",
+      "head of",
+      "vp",
+      "vice president",
+      "chief",
+      "5+ years",
+      "phd required",
+      "phd",
+      "ph.d",
+      "doctoral"
+    ],
+    "allowedInStudentTitles": ["lead", "manager"],
+    "studentTypes": ["internship", "pfe", "program"],
+    "workAuth": [
+      "us persons only",
+      "u.s. persons only",
+      "us citizens only",
+      "u.s. citizens only",
+      "us citizenship required",
+      "eu citizens only",
+      "citizens only",
+      "security clearance",
+      "active clearance",
+      "will not sponsor",
+      "won't sponsor",
+      "unable to sponsor",
+      "not able to sponsor",
+      "no visa sponsorship",
+      "without visa sponsorship",
+      "does not sponsor",
+      "do not sponsor",
+      "not offer visa sponsorship",
+      "canada based applicants only",
+      "canadian applicants only",
+      "us based applicants only",
+      "u.s. based applicants only",
+      "us based candidates only",
+      "u.s. based candidates only",
+      "must be based in the us",
+      "must be based in the u.s.",
+      "must be based in the united states",
+      "must be based in canada",
+      "must be located in the us",
+      "must be located in the u.s.",
+      "must be located in the united states",
+      "must be located in canada",
+      "must currently reside in the us",
+      "must currently reside in the united states",
+      "must currently reside in canada",
+      "authorized to work in the united states without",
+      "authorized to work in the us without",
+      "authorized to work in the u.s. without",
+      "authorized to work in canada without",
+      "without the need for sponsorship",
+      "without requiring sponsorship",
+      "without employer sponsorship",
+      "without the need for visa sponsorship",
+      "sponsorship is not available",
+      "sponsorship is not provided",
+      "not eligible for sponsorship",
+      "cannot sponsor",
+      "can not sponsor",
+      "do not provide sponsorship",
+      "does not provide sponsorship",
+      "us citizen or permanent resident",
+      "u.s. citizen or permanent resident",
+      "citizens or permanent residents",
+      "curricular practical training",
+      "eligible for cpt",
+      "cpt eligible",
+      "cpt authorization",
+      "enrolled at a us university",
+      "enrolled in a us university",
+      "enrolled at a u.s. university",
+      "enrolled in a u.s. university",
+      "enrolled at an accredited us",
+      "enrolled in an accredited us",
+      "enrolled at a canadian university",
+      "enrolled in a canadian university",
+      "enrolled at a canadian post-secondary",
+      "enrolled in a canadian post-secondary"
+    ],
+    "spokenLanguages": ["english", "french", "arabic"]
   },
-  "role": {
-    "max": 30,
-    "rolesOfInterestPoints": 30,
-    "groups": [
-      {
-        "label": "AI/ML title",
-        "points": 28,
-        "terms": [
-          "machine learning",
-          "ml",
-          "ai",
-          "ia",
-          "artificial intelligence",
-          "deep learning",
-          "llm",
-          "llms",
-          "nlp",
-          "computer vision",
-          "applied scientist",
-          "research engineer",
-          "research scientist",
-          "data scientist",
-          "mlops",
-          "genai",
-          "generative ai",
-          "reinforcement learning",
-          "intelligence artificielle",
-          "apprentissage automatique",
-          "research intern",
-          "research internship",
-          "research internships"
-        ]
-      },
-      {
-        "label": "Software title",
-        "points": 22,
-        "terms": [
-          "backend",
-          "back-end",
-          "back end",
-          "full-stack",
-          "fullstack",
-          "full stack",
-          "software engineer",
-          "software engineering",
-          "software developer",
-          "platform engineer",
-          "développeur",
-          "ingénieur logiciel",
-          "softwareentwickler"
-        ]
-      },
-      {
-        "label": "Engineering title",
-        "points": 12,
-        "terms": [
-          "data engineer",
-          "data engineering",
-          "frontend",
-          "front-end",
-          "devops",
-          "cloud",
-          "developer",
-          "engineer",
-          "engineering",
-          "ingénieur",
-          "entwickler",
-          "informatik"
-        ]
-      }
-    ]
-  },
-  "stack": {
-    "max": 15,
-    "pointsEach": 3,
-    "terms": [
-      "python",
-      "typescript",
-      "javascript",
-      "fastapi",
-      "node",
-      "node.js",
-      "react",
-      "pytorch",
-      "tensorflow",
-      "jax",
-      "llm",
-      "llms",
-      "rag",
-      "postgres",
-      "postgresql",
-      "sql",
-      "docker",
-      "kubernetes",
-      "transformers",
-      "hugging face"
-    ]
-  },
-  "student": {
-    "max": 20,
-    "typePoints": {
-      "internship": 16,
-      "pfe": 18,
-      "program": 16,
-      "junior": 6,
-      "fulltime": 0
+  "factors": {
+    "role": {
+      "importance": "high",
+      "groups": [
+        {
+          "label": "AI/ML title",
+          "match": "strong",
+          "terms": [
+            "machine learning",
+            "ml",
+            "ai",
+            "ia",
+            "artificial intelligence",
+            "deep learning",
+            "llm",
+            "llms",
+            "nlp",
+            "computer vision",
+            "applied scientist",
+            "research engineer",
+            "research scientist",
+            "data scientist",
+            "mlops",
+            "genai",
+            "generative ai",
+            "reinforcement learning",
+            "intelligence artificielle",
+            "apprentissage automatique",
+            "research intern",
+            "research internship",
+            "research internships"
+          ]
+        },
+        {
+          "label": "Software title",
+          "match": "strong",
+          "terms": [
+            "backend",
+            "back-end",
+            "back end",
+            "full-stack",
+            "fullstack",
+            "full stack",
+            "software engineer",
+            "software engineering",
+            "software developer",
+            "platform engineer",
+            "développeur",
+            "ingénieur logiciel",
+            "softwareentwickler"
+          ]
+        },
+        {
+          "label": "Engineering title",
+          "match": "partial",
+          "terms": [
+            "data engineer",
+            "data engineering",
+            "frontend",
+            "front-end",
+            "devops",
+            "cloud",
+            "developer",
+            "engineer",
+            "engineering",
+            "ingénieur",
+            "entwickler",
+            "informatik"
+          ]
+        }
+      ]
     },
-    "termPoints": 4,
-    "terms": [
-      "summer 2027",
-      "2027",
-      "8 weeks",
-      "2 months",
-      "two months",
-      "2 mois",
-      "deux mois",
-      "student",
-      "students",
-      "étudiant",
-      "étudiante",
-      "summer internship",
-      "stage d’été",
-      "stage d'été"
-    ]
-  },
-  "location": {
-    "max": 10,
-    "regionPoints": 5,
-    "workplacePoints": 3,
-    "languagePoints": {
-      "en": 2,
-      "fr": 1
+    "internship": {
+      "importance": "low",
+      "terms": [
+        "summer 2027",
+        "2027",
+        "8 weeks",
+        "2 months",
+        "two months",
+        "2 mois",
+        "deux mois",
+        "student",
+        "students",
+        "étudiant",
+        "étudiante",
+        "summer internship",
+        "stage d’été",
+        "stage d'été"
+      ]
+    },
+    "skills": {
+      "importance": "normal",
+      "terms": [
+        "python",
+        "typescript",
+        "javascript",
+        "fastapi",
+        "node",
+        "node.js",
+        "react",
+        "pytorch",
+        "tensorflow",
+        "jax",
+        "llm",
+        "llms",
+        "rag",
+        "postgres",
+        "postgresql",
+        "sql",
+        "docker",
+        "kubernetes",
+        "transformers",
+        "hugging face"
+      ]
+    },
+    "location": {
+      "importance": "low"
     }
   },
   "regions": {
@@ -213,9 +288,8 @@
     "Tunisia": ["tunisia", "tunisie", "tunis", "sfax", "sousse", "ariana"],
     "Remote": ["remote", "anywhere", "worldwide", "werken op afstand"]
   },
-  "visa": {
-    "points": 10,
-    "terms": [
+  "bonuses": {
+    "visa": [
       "visa sponsorship",
       "sponsor visas",
       "sponsor your visa",
@@ -228,11 +302,8 @@
       "relocation assistance",
       "international students",
       "international applicants welcome"
-    ]
-  },
-  "watchlist": {
-    "points": 5,
-    "orgs": [
+    ],
+    "watchlist": [
       "Hugging Face",
       "Mistral AI",
       "Cohere",
@@ -247,146 +318,8 @@
       "Google Summer of Code"
     ]
   },
-  "fresh": {
-    "points": 5,
-    "days": 14
-  },
-  "deadline": {
-    "points": 5,
-    "minDaysAway": 14
-  },
-  "penalties": {
-    "max": 40,
-    "seniorTitle": {
-      "points": -25,
-      "terms": [
-        "senior",
-        "sr",
-        "staff",
-        "principal",
-        "lead",
-        "manager",
-        "director",
-        "head of",
-        "vp",
-        "vice president",
-        "chief"
-      ]
-    },
-    "experience": {
-      "points": -10,
-      "terms": [
-        "5+ years",
-        "5 years of experience",
-        "6+ years",
-        "7+ years",
-        "8+ years",
-        "10+ years",
-        "phd required"
-      ]
-    },
-    "language": {
-      "points": -25,
-      "spoken": ["english", "french", "arabic"],
-      "otherLanguagePostingPoints": -10
-    },
-    "notRemote": {
-      "points": -15
-    }
-  },
-  "hardFilters": {
-    "titleExcludes": [
-      "senior",
-      "sr",
-      "staff",
-      "principal",
-      "lead",
-      "manager",
-      "director",
-      "head of",
-      "vp",
-      "vice president",
-      "chief",
-      "5+ years",
-      "phd required",
-      "phd",
-      "ph.d",
-      "doctoral"
-    ],
-    "allowedInStudentTitles": ["lead", "manager"],
-    "studentTypes": ["internship", "pfe", "program"]
-  },
-  "eligibility": {
-    "workAuthLock": [
-      "us persons only",
-      "u.s. persons only",
-      "us citizens only",
-      "u.s. citizens only",
-      "us citizenship required",
-      "eu citizens only",
-      "citizens only",
-      "security clearance",
-      "active clearance",
-      "will not sponsor",
-      "won't sponsor",
-      "unable to sponsor",
-      "not able to sponsor",
-      "no visa sponsorship",
-      "without visa sponsorship",
-      "does not sponsor",
-      "do not sponsor",
-      "not offer visa sponsorship",
-      "canada based applicants only",
-      "canadian applicants only",
-      "us based applicants only",
-      "u.s. based applicants only",
-      "us based candidates only",
-      "u.s. based candidates only",
-      "must be based in the us",
-      "must be based in the u.s.",
-      "must be based in the united states",
-      "must be based in canada",
-      "must be located in the us",
-      "must be located in the u.s.",
-      "must be located in the united states",
-      "must be located in canada",
-      "must currently reside in the us",
-      "must currently reside in the united states",
-      "must currently reside in canada",
-      "authorized to work in the united states without",
-      "authorized to work in the us without",
-      "authorized to work in the u.s. without",
-      "authorized to work in canada without",
-      "without the need for sponsorship",
-      "without requiring sponsorship",
-      "without employer sponsorship",
-      "without the need for visa sponsorship",
-      "sponsorship is not available",
-      "sponsorship is not provided",
-      "not eligible for sponsorship",
-      "cannot sponsor",
-      "can not sponsor",
-      "do not provide sponsorship",
-      "does not provide sponsorship",
-      "us citizen or permanent resident",
-      "u.s. citizen or permanent resident",
-      "citizens or permanent residents",
-      "curricular practical training",
-      "eligible for cpt",
-      "cpt eligible",
-      "cpt authorization",
-      "enrolled at a us university",
-      "enrolled in a us university",
-      "enrolled at a u.s. university",
-      "enrolled in a u.s. university",
-      "enrolled at an accredited us",
-      "enrolled in an accredited us",
-      "enrolled at a canadian university",
-      "enrolled in a canadian university",
-      "enrolled at a canadian post-secondary",
-      "enrolled in a canadian post-secondary"
-    ],
-    "workAuthAmbiguous": [
+  "checks": {
+    "workAuth": [
       "must be authorized to work",
       "authorized to work in",
       "authorization to work in",
@@ -406,7 +339,16 @@
       "permanent resident",
       "green card"
     ],
-    "agreementTerms": [
+    "experience": [
+      "5+ years",
+      "5 years of experience",
+      "6+ years",
+      "7+ years",
+      "8+ years",
+      "10+ years",
+      "phd required"
+    ],
+    "agreement": [
       "convention de stage",
       "internship agreement",
       "signed agreement from your school",

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Hand-labelled postings for the rules engine (SPEC M4). Scored with the default Settings profile (internships only; Europe, Middle East, North America, Remote; on-site preferred; grade 15/20) at 2026-10-16T08:00Z.",
+  "note": "Hand-labelled postings for the rules engine (SPEC M4). Scored with the default Settings profile (internships only; Europe, Middle East, North America, Remote; on-site preferred; grade 15/20) at 2026-10-16T08:00Z. \"check\": true marks postings held at Maybe until an eligibility point is checked.",
   "cases": [
     {
       "id": "ml-intern-paris-visa",
@@ -341,7 +341,7 @@
     },
     {
       "id": "authorized-to-work-us",
-      "expected": "needs_review",
+      "expected": "maybe",
       "title": "Machine Learning Intern",
       "org": "Acme AI",
       "location": "Seattle, USA",
@@ -349,11 +349,12 @@
       "opportunity_type": "internship",
       "language": "en",
       "description": "Python and PyTorch for recommendation models. Candidates must be authorized to work in the United States.",
-      "posted_days_ago": 4
+      "posted_days_ago": 4,
+      "check": true
     },
     {
       "id": "ugrip-gpa",
-      "expected": "needs_review",
+      "expected": "maybe",
       "title": "UGRIP Undergraduate Research Intern",
       "org": "MBZUAI",
       "location": "Abu Dhabi",
@@ -361,11 +362,12 @@
       "opportunity_type": "program",
       "language": "en",
       "description": "Funded machine learning research program. Applicants need a CGPA of 3.5/4 or equivalent.",
-      "posted_days_ago": 5
+      "posted_days_ago": 5,
+      "check": true
     },
     {
       "id": "eu-work-permit",
-      "expected": "needs_review",
+      "expected": "maybe",
       "title": "Full-Stack Intern, Remote EMEA",
       "org": "DeepL",
       "location": "Berlin",
@@ -373,11 +375,12 @@
       "opportunity_type": "internship",
       "language": "en",
       "description": "TypeScript, React and Node. Applicants need EU citizenship or an existing EU work permit.",
-      "posted_days_ago": 6
+      "posted_days_ago": 6,
+      "check": true
     },
     {
       "id": "right-to-work-uk",
-      "expected": "needs_review",
+      "expected": "maybe",
       "title": "Data Science Intern",
       "org": "Acme Health",
       "location": "London",
@@ -385,11 +388,12 @@
       "opportunity_type": "internship",
       "language": "en",
       "description": "Python and SQL analytics. You must have the right to work in the UK.",
-      "posted_days_ago": 2
+      "posted_days_ago": 2,
+      "check": true
     },
     {
       "id": "top-percent-gpa",
-      "expected": "needs_review",
+      "expected": "maybe",
       "title": "AI Research Internship",
       "org": "Acme Research",
       "location": "Paris",
@@ -397,7 +401,8 @@
       "opportunity_type": "internship",
       "language": "en",
       "description": "Deep learning with PyTorch. We look for students in the top 10% of their class.",
-      "posted_days_ago": 3
+      "posted_days_ago": 3,
+      "check": true
     },
     {
       "id": "product-manager-intern-allowed",
@@ -473,7 +478,7 @@
     },
     {
       "id": "must-reside-in",
-      "expected": "needs_review",
+      "expected": "maybe",
       "title": "Backend Engineer Intern",
       "org": "Acme",
       "location": "Dubai",
@@ -481,7 +486,8 @@
       "opportunity_type": "internship",
       "language": "en",
       "description": "Node, TypeScript and PostgreSQL. Candidates must reside in the UAE at the start of the internship.",
-      "posted_days_ago": 3
+      "posted_days_ago": 3,
+      "check": true
     }
   ]
 }

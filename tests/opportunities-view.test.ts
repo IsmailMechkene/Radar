@@ -19,7 +19,9 @@ import {
   monogramHue,
   newSinceFor,
   NO_FILTERS,
+  orderedSignals,
   parseEligibilityNotes,
+  scoreHeadline,
   sortItems,
   valueCounts,
   viewCounts,
@@ -228,6 +230,20 @@ describe('views, filters, search and sort', () => {
       99,
       22,
     ]);
+    // Apply before Maybe even when a Maybe (held for a check) scores higher; then the nearer
+    // deadline, then the newest.
+    const held = item({ title: 'Held', score: 90, verdict: 'maybe' });
+    const apply = item({ title: 'Apply', score: 70, verdict: 'apply' });
+    const later = item({ title: 'Later', score: 60, verdict: 'maybe', deadline_at: inDays(20) });
+    const sooner = item({ title: 'Sooner', score: 60, verdict: 'maybe', deadline_at: inDays(5) });
+    const none = item({ title: 'None', score: 60, verdict: 'maybe' });
+    expect(sortItems([none, later, held, sooner, apply], 'score').map((i) => i.title)).toEqual([
+      'Apply',
+      'Held',
+      'Sooner',
+      'Later',
+      'None',
+    ]);
     expect(sortItems(items, 'deadline').map((i) => i.title)).toEqual([
       'Data Intern',
       'ML Engineer Intern',
@@ -328,6 +344,51 @@ describe('detail helpers', () => {
     expect(text).toContain('Quoted: “Apply by 12 November.”');
     expect(text).toContain('- Greenhouse: https://example.com/1');
     expect(text.endsWith('Description:\nPython.')).toBe(true);
+  });
+
+  it('orders a version 2 breakdown: out, checks, factors by points, bonuses; Out headline', () => {
+    const breakdown = {
+      version: 2 as const,
+      summary: 'Out: “Senior” in title',
+      signals: [
+        {
+          id: 'role',
+          kind: 'factor' as const,
+          label: 'Role',
+          detail: 'ML',
+          points: 20,
+          rating: 'partial' as const,
+          importance: 'high' as const,
+        },
+        { id: 'skills', kind: 'factor' as const, label: 'Skills', detail: 'Python', points: 30 },
+        { id: 'visa', kind: 'bonus' as const, label: 'Visa friendly', detail: 'x', points: 10 },
+        { id: 'check', kind: 'check' as const, label: 'Check', detail: 'GPA', points: 0 },
+        { id: 'out', kind: 'out' as const, label: 'Out', detail: '“Senior” in title', points: 0 },
+      ],
+    };
+    expect(orderedSignals(breakdown).map((s) => s.id)).toEqual([
+      'out',
+      'check',
+      'skills',
+      'role',
+      'visa',
+    ]);
+    expect(scoreHeadline({ verdict: 'skip', breakdown })).toBe('Out');
+    expect(scoreHeadline({ verdict: 'apply', breakdown: { ...breakdown, signals: [] } })).toBe(
+      'Strong match',
+    );
+    expect(scoreHeadline({ verdict: null, breakdown: null })).toBe('Not scored yet');
+    // Version 1, until re-scored: biggest first.
+    expect(
+      orderedSignals({
+        version: 1,
+        summary: '',
+        signals: [
+          { id: 'a', label: 'A', detail: '', points: -5 },
+          { id: 'b', label: 'B', detail: '', points: 30 },
+        ],
+      }).map((s) => s.id),
+    ).toEqual(['b', 'a']);
   });
 
   it('monograms and hues are stable', () => {
