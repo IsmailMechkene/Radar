@@ -244,6 +244,10 @@ describe('views, filters, search and sort', () => {
       'Later',
       'None',
     ]);
+    // Within a verdict, a deadline in the next 14 days comes before a better fit.
+    expect(sortItems([none, later, held, sooner, apply], 'score', NOW).map((i) => i.title)).toEqual(
+      ['Apply', 'Sooner', 'Held', 'Later', 'None'],
+    );
     expect(sortItems(items, 'deadline').map((i) => i.title)).toEqual([
       'Data Intern',
       'ML Engineer Intern',

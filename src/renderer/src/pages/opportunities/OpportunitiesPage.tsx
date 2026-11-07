@@ -141,7 +141,7 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
 
   const items = useMemo(() => api.items ?? [], [api.items]);
   const visible = useMemo(
-    () => sortItems(applyFilters(items, view, filters, query, ctx), sort),
+    () => sortItems(applyFilters(items, view, filters, query, ctx), sort, ctx.now),
     [items, view, filters, query, ctx, sort],
   );
   // Only the rows near the viewport are rendered (the list can hold thousands of postings).
@@ -156,6 +156,7 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
       sortItems(
         items.filter((i) => isNew(i, ctx)),
         'score',
+        ctx.now,
       ),
     [items, ctx],
   );

@@ -278,15 +278,25 @@ const byDeadline = (a: Item, b: Item) =>
 const VERDICT_RANK: Record<string, number> = { apply: 0, maybe: 1, needs_review: 1, skip: 3 };
 const verdictRank = (i: Item) => (i.verdict ? (VERDICT_RANK[i.verdict] ?? 2) : 2);
 
-export function sortItems(items: readonly Item[], sort: SortId): Item[] {
+/** Within a verdict, a deadline this close comes before a better fit (Score sort). */
+export const URGENT_DAYS = 14;
+
+export function sortItems(items: readonly Item[], sort: SortId, now: Date = new Date()): Item[] {
   const out = [...items];
+  const soon = now.getTime() + URGENT_DAYS * 86_400_000;
+  const urgent = (i: Item) =>
+    i.deadline_at && Date.parse(i.deadline_at) >= now.getTime() && Date.parse(i.deadline_at) <= soon
+      ? 0
+      : 1;
   switch (sort) {
     case 'score':
-      // Verdict first: Apply, then Maybe (a high score held for a check stays under Apply), then
-      // Skip, which keeps its real score for review. Equal scores: the nearer deadline, then newest.
+      // Verdict first: Apply, then Maybe, then Skip, which keeps its real score for review. Within
+      // a verdict, deadlines in the next URGENT_DAYS first, then the fit score, the nearer
+      // deadline, the newest.
       return out.sort(
         (a, b) =>
           verdictRank(a) - verdictRank(b) ||
+          urgent(a) - urgent(b) ||
           (b.score ?? -1) - (a.score ?? -1) ||
           byDeadline(a, b) ||
           byNewest(a, b),
@@ -362,18 +372,22 @@ export const IMPORTANCE_LABELS = {
 } as const;
 export const RATING_LABELS = { strong: 'Strong', partial: 'Partial', none: 'None' } as const;
 
-const KIND_ORDER = { out: 0, check: 1, factor: 2, bonus: 3 } as const;
+export const GATE_LABELS = { yes: 'Yes', unclear: 'Not stated', no: 'No' } as const;
+
+const KIND_ORDER = { out: 0, check: 1, gate: 2, fit: 3, factor: 3, bonus: 4 } as const;
 
 /**
- * Score card order. Version 2: why it is out, what to check, the factors by points, then bonuses.
- * Version 1 (until re-scored): biggest contributions first, penalties last.
+ * Score card order. Why it is out, what to check, the gates (in engine order), then the fit parts
+ * (version 3) or factors and bonuses (version 2) by points. Version 1 (until re-scored): biggest
+ * contributions first, penalties last.
  */
 export function orderedSignals(b: OpportunityDetail['breakdown']): ScoreSignal[] {
   if (!b) return [];
   if (b.version === 1) return [...b.signals].sort((x, y) => y.points - x.points);
   return [...b.signals].sort(
     (x, y) =>
-      KIND_ORDER[x.kind ?? 'factor'] - KIND_ORDER[y.kind ?? 'factor'] || y.points - x.points,
+      KIND_ORDER[x.kind ?? 'factor'] - KIND_ORDER[y.kind ?? 'factor'] ||
+      (x.kind === 'gate' ? 0 : y.points - x.points),
   );
 }
 
@@ -418,6 +432,14 @@ export function deepReviewText(d: OpportunityDetail, ctx: Pick<Ctx, 'now' | 'tim
     for (const s of d.breakdown.signals) {
       if (s.kind === 'out' || s.kind === 'check') {
         lines.push(`- ${s.kind === 'out' ? 'Out' : 'Check first'}: ${s.detail}`);
+        continue;
+      }
+      if (s.kind === 'gate') {
+        lines.push(`- ${s.label}: ${s.state ? GATE_LABELS[s.state] : ''} (${s.detail})`);
+        continue;
+      }
+      if (s.kind === 'fit') {
+        lines.push(`- ${s.label}: ${s.points}/${s.max ?? '?'} (${s.detail})`);
         continue;
       }
       const pts = s.points > 0 ? `+${s.points}` : `${s.points}`;

@@ -110,34 +110,31 @@ Politeness: User-Agent identifies the app, 1 request/second per host, cache with
 
 ## 6. Rules engine (no LLM)
 
-All lists live in `seeds/rules.json` (version 2) and are editable in the UI. Filter first, then rank. Version 1 rules (point weights), saved or synced, are converted on read: every list is kept, weights become default importances.
+All lists live in `seeds/rules.json` (version 3) and are editable in the UI. Three questions, answered separately: can you apply (gates), how well does it fit (a score), and the verdict from both. Version 1 and 2 rules, saved or synced, are converted on read: every list is kept (except version 2's student words, which fed a factor every posting maxed out), the first strong role group becomes Top, other strong groups Good, partial groups Some, and the new parts take the defaults.
 
-Out (verdict `skip`, keep the row so it can be reviewed, with the reason as the summary, e.g. "Out: “Senior” in title"):
-- Title words: senior, staff, principal, lead, manager, director, "5+ years", PhD… (lead and manager are allowed in internship/PFE/program titles, as a partial role match).
-- Not an internship/student role and the user toggled "internships only".
-- Work authorization that excludes the user ("US persons only", "no visa sponsorship", "Canada-based applicants only").
-- A required language the user does not work in ("fluent German required").
-- On-site/hybrid when the user wants remote only, remote when they want on-site only.
-- The deadline has passed.
+**Gates: can you apply?** Each is yes, unclear (not stated) or no. A no puts the posting out (verdict `skip`, row kept, the reason as the summary, e.g. "Out: “Senior” in title").
+- Out lists: title words (senior, staff, lead, manager, PhD, new grad…; lead and manager are allowed in internship/PFE/program titles, as a Some role); another job family in the title (sales, marketing, recruiter, finance, designer…) unless the title also names engineering work (engineer, developer, scientist…); not an internship when the user chose "internships only"; work authorization that excludes the user ("US persons only", "no visa sponsorship", "eligible for CPT"); a required language the user does not work in; on-site/hybrid for remote only and the reverse; the deadline has passed.
+- **When**: the rules hold the user's window (default Jun–Sep 2027) and shortest/longest length (2–3 months). The parser (`src/core/rules/when.ts`, EN/FR/DE, linear-time) reads seasons with a year ("Summer 2027", "Summer Internship 2027", "été 2027"; winter Jan–Apr, spring Feb–May, summer May–Aug, fall Sep–Dec), month ranges ("June – August 2027"), start months after a start cue ("starting June 2027"), and a year in the title only when nothing else is stated (it can rule a posting out, never confirm it). A period that gives less than the shortest length inside the window is out.
+- **Length**: "6 months", "6-month", "12 weeks", "3 to 6 months", "stage de 6 mois" (experience, probation and "every/within/past N months" are ignored). A stated length whose shortest end is above the longest stay is out. A PFE's length is not checked.
+- **Work there**: lock phrases are out. Remote: open, unless limited to a place the user does not live ("Remote (US)", "remote within Europe"; places in the user's home list such as Tunisia, EMEA, worldwide are open); visa help in the posting keeps it in. On site: visa help in the posting passes; otherwise the country table (each country: easy, possible or hard, a note, location keywords): easy passes, possible passes with a visa note, hard holds Apply ("Check first"). The default table is a starting point for a student in Tunisia (France, UAE, Saudi Arabia, Qatar easy; most of Europe and Canada possible; the US hard), not legal advice.
 
-Ranked score 0-100: four factors, each rated Strong (1), Partial (1/3 for a role or internship, up to 2/3 for skills) or None, weighted by an importance the user sets (Off 0, Low 1, Normal 2, High 3); a factor's points are `100 × weight × rating / sum of weights`.
+**Checks** (written to `eligibility_notes`) hold a fit above Apply at `maybe` ("Check first: …"): unclear work authorization ("must be authorized to work"), a hard country, a GPA requirement, years of experience asked, a posting not in English or French, and a title that names none of the user's roles. A school agreement is only noted. `needs_review` is no longer produced.
 
-| Factor | Strong | Partial | Default importance |
-|---|---|---|---|
-| Role (title keywords in groups marked strong or partial; the user's roles from Settings are strong) | AI/ML or software title | engineering title | High |
-| Skills (keywords in the posting) | 3 or more | 1–2 | Normal |
-| Internship | internship, PFE, program | junior role or a student word | Low |
-| Location (a target region 60%, the workplace preference 40%) | region and preferred workplace | one of them | Low |
+**Fit: how well does it fit?** 0–100, fixed shares so a score reads the same everywhere:
 
-Bonuses on top: visa sponsorship or relocation mentioned +10, watchlist company +5. Freshness and a future deadline do not add points; the list breaks equal scores by the nearer deadline, then the newest.
+| Part | Points |
+|---|---|
+| Role: the best title group matched, Top 45 (AI/ML), Good 35 (software, and the user's roles from Settings), Some 20 (other engineering, or a manager word in an intern title) | 45 |
+| Skills: coverage, the user's skills found ÷ max(3, all tools named), with a list of other tools so missing ones count | 25 |
+| Company on the watchlist | 10 |
+| Perks: visa or relocation help +10, pay/stipend/housing +5 (capped) | 10 |
+| Preference: a target region from Settings 60%, the workplace preference 40% | 10 |
 
-Thresholds from one Strictness setting: Relaxed (apply 55, maybe 30), Normal (65, 40), Strict (75, 50). Below maybe is `skip`.
+**Verdict**: any gate no -> `skip`; fit at or above Apply -> `apply` (or `maybe` while a check holds it); at or above Maybe -> `maybe`; else `skip`. One Strictness setting picks the cut-offs: Relaxed (apply 50, maybe 30), Normal (60, 35), Strict (70, 45). The Score sort is verdict, then a deadline in the next 14 days, then fit, the nearer deadline, the newest; freshness and a future deadline add no points.
 
-Checks (written to `eligibility_notes`): unclear work authorization ("must be authorized to work"), a GPA requirement, years of experience asked, a posting not in English or French. A check holds a score above Apply at `maybe` ("Check first: …"); `needs_review` is no longer produced. A school agreement is only noted.
+Store `score_breakdown_json` (version 3: every gate with its state and detail, every fit part with points and its maximum, out reasons and checks) so the UI can show exactly why an item scored what it did (explainability is a requirement). Versions 1 and 2 stay readable until re-scored.
 
-Store `score_breakdown_json` (version 2: every factor with its importance, rating and points, bonuses, out reasons and checks) so the UI can show exactly why an item scored what it did (explainability is a requirement).
-
-GPA rules: parse "GPA 3.5/4" style requirements and compare with a configurable conversion of 15/20 (store the user's own conversion and mark as "unverified"). If the requirement is above the converted value, flag `eligibility_notes` rather than silently skipping.
+GPA rules: parse "GPA 3.5/4" style requirements and quote them next to the user's own grade (marked "unverified"); this is a check, never a silent skip.
 
 ## 7. Deadline engine
 
@@ -210,7 +207,7 @@ Test: each adapter parses its fixture into `RawItem[]`; a live smoke test passes
 **M3 Dedupe and storage.** Upsert by dedupe key, track `first_seen_at`/`last_seen_at`, mark `closed_at` when an item disappears.
 Test: scanning the same fixture twice yields zero new rows; a removed posting gets `closed_at`.
 
-**M4 Rules engine.** Out rules, factors weighted by importance, breakdown, verdicts, checks, GPA rule.
+**M4 Rules engine.** Gates (out lists, when, length, where you can work), fit parts, breakdown, verdicts, checks, GPA rule.
 Test: a table of at least 30 labelled sample postings (apply / maybe / skip, and which are held by a check) all classified as labelled; changing a rule in Rules changes the result after re-score.
 
 **M5 Deadline and reminder engine.** Date parser (EN/FR), confirmed vs expected, reminder schedule, follow-ups, snooze, page-change alerts.

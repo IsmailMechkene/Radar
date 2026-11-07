@@ -26,6 +26,7 @@ import { formatLongDate, formatShortDate, shortAge } from '../../lib/dates';
 import {
   deadlineChip,
   deepReviewText,
+  GATE_LABELS,
   IMPORTANCE_LABELS,
   monogram,
   monogramHue,
@@ -65,10 +66,13 @@ function CardTitle({ children }: { children: ReactNode }) {
 }
 
 const RATING_TONE = { strong: 'text-green', partial: 'text-amber', none: 'text-fg-3' } as const;
+const GATE_TONE = { yes: 'text-green', unclear: 'text-fg-3', no: 'text-red' } as const;
 
 function ScoreCard({ d }: { d: OpportunityDetail }) {
   const signals = orderedSignals(d.breakdown);
   const max = Math.max(1, ...signals.map((s) => Math.abs(s.points)));
+  const gates = signals.filter((s) => s.kind === 'gate');
+  const rest = signals.filter((s) => s.kind !== 'gate');
   return (
     <Card className="p-4.5">
       <div className="flex items-center gap-4.5">
@@ -82,7 +86,7 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
           </div>
           <div className="mt-0.5 text-subhead text-fg-2">
             {d.breakdown
-              ? d.breakdown.version === 2
+              ? d.breakdown.version >= 2
                 ? d.breakdown.summary
                 : `Scored by ${signals.length} plain rules.`
               : 'Scores are computed by the rules engine.'}
@@ -92,9 +96,31 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
           <VerdictBadge verdict={d.verdict} size="lg" />
         </span>
       </div>
-      {signals.length > 0 && (
+      {gates.length > 0 && (
+        <div className="mt-4.5 hairline-t border-line pt-4">
+          <div className="mb-2 text-caption-2 font-semibold tracking-caps text-fg-3 uppercase">
+            Can you apply
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {gates.map((s) => (
+              <li key={s.id} className="grid grid-cols-[150px_minmax(0,1fr)] items-baseline gap-3">
+                <div className="text-body font-medium">
+                  {s.label}{' '}
+                  {s.state && (
+                    <span className={cn('text-caption-2 font-semibold', GATE_TONE[s.state])}>
+                      {GATE_LABELS[s.state]}
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 text-subhead text-fg-2">{s.detail}</div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {rest.length > 0 && (
         <ul className="m-0 mt-4.5 flex list-none flex-col gap-2.75 hairline-t border-line p-0 pt-4">
-          {signals.map((s, i) => {
+          {rest.map((s, i) => {
             if (s.kind === 'out' || s.kind === 'check') {
               return (
                 <li key={i} className="grid grid-cols-[150px_minmax(0,1fr)] items-center gap-3">
@@ -112,7 +138,7 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
             }
             const tone = s.points > 0 ? 'pos' : s.points < 0 ? 'neg' : 'zero';
             return (
-              <li key={i} className="grid grid-cols-[150px_minmax(0,1fr)_36px] items-center gap-3">
+              <li key={i} className="grid grid-cols-[150px_minmax(0,1fr)_44px] items-center gap-3">
                 <div className="min-w-0">
                   <div className="text-body font-medium">
                     {s.label}
@@ -141,7 +167,9 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
                           ? 'bg-red-fill'
                           : 'bg-gray-fill',
                     )}
-                    style={{ width: `${Math.max(2, (Math.abs(s.points) / max) * 100)}%` }}
+                    style={{
+                      width: `${Math.max(2, (Math.abs(s.points) / (s.max ?? max)) * 100)}%`,
+                    }}
                   />
                 </div>
                 <div
@@ -150,7 +178,13 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
                     tone === 'pos' ? 'text-green' : tone === 'neg' ? 'text-red' : 'text-fg-3',
                   )}
                 >
-                  {s.points > 0 ? `+${s.points}` : s.points < 0 ? `−${-s.points}` : '0'}
+                  {s.kind === 'fit'
+                    ? `${s.points}/${s.max ?? ''}`
+                    : s.points > 0
+                      ? `+${s.points}`
+                      : s.points < 0
+                        ? `−${-s.points}`
+                        : '0'}
                 </div>
               </li>
             );

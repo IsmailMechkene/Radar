@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "note": "Hand-labelled postings for the rules engine (SPEC M4). Scored with the default Settings profile (internships only; Europe, Middle East, North America, Remote; on-site preferred; grade 15/20) at 2026-10-16T08:00Z. \"check\": true marks postings held at Maybe until an eligibility point is checked.",
+  "version": 2,
+  "note": "Hand-labelled postings for the rules engine (SPEC M4, rules version 3). Scored with the default Settings profile (internships only; Europe, Middle East, North America, Remote; on-site preferred; grade 15/20) and the seed window (Jun–Sep 2027, 2–3 months) at 2026-10-16T08:00Z. \"check\": true marks postings held at Maybe until an eligibility point is checked.",
   "cases": [
     {
       "id": "ml-intern-paris-visa",
@@ -28,7 +28,7 @@
     },
     {
       "id": "backend-intern-remote-eu",
-      "expected": "apply",
+      "expected": "skip",
       "title": "Backend Engineer Intern",
       "org": "Weaviate",
       "location": "Remote (Europe)",
@@ -76,7 +76,7 @@
     },
     {
       "id": "ml-intern-toronto",
-      "expected": "apply",
+      "expected": "skip",
       "title": "Machine Learning Intern/Co-op (Winter 2027)",
       "org": "Cohere",
       "location": "Toronto · Canada",
@@ -136,7 +136,7 @@
     },
     {
       "id": "stage-ia-paris-fr",
-      "expected": "apply",
+      "expected": "skip",
       "title": "Stage - Ingénieur IA (H/F)",
       "org": "Acme France",
       "location": "Paris",
@@ -488,6 +488,127 @@
       "description": "Node, TypeScript and PostgreSQL. Candidates must reside in the UAE at the start of the internship.",
       "posted_days_ago": 3,
       "check": true
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "ai-sales-intern",
+      "expected": "skip",
+      "title": "AI Sales Intern",
+      "org": "Acme AI",
+      "location": "London, UK",
+      "remote_type": "onsite",
+      "description": "Help sell our AI platform to enterprise customers. Summer 2027, 10 weeks."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "fall-2026-intern",
+      "expected": "skip",
+      "title": "Software Engineer Intern (Fall 2026)",
+      "org": "Acme Maps",
+      "location": "Paris",
+      "remote_type": "onsite",
+      "description": "Python and React services for our routing engine."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "year-in-title-2026",
+      "expected": "skip",
+      "title": "Software Engineering Intern 2026",
+      "org": "Acme Bank",
+      "location": "Paris, France",
+      "remote_type": "hybrid",
+      "description": "Backend services in Python and Postgres."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "remote-us-only",
+      "expected": "skip",
+      "title": "Machine Learning Intern",
+      "org": "Acme Search",
+      "location": "Remote - US",
+      "remote_type": "remote",
+      "description": "Ranking models with Python and PyTorch. Summer 2027."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "us-onsite-no-sponsorship-info",
+      "expected": "maybe",
+      "check": true,
+      "title": "Machine Learning Engineer Intern",
+      "org": "Acme Vision",
+      "location": "San Francisco, CA",
+      "remote_type": "onsite",
+      "description": "LLM evaluation with Python and PyTorch. Summer 2027, 12 weeks."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "starting-june-ten-weeks",
+      "expected": "apply",
+      "title": "Backend Engineer Intern",
+      "org": "Acme Rail",
+      "location": "Lyon, France",
+      "remote_type": "onsite",
+      "description": "Starting June 2027 for 10 weeks. Python, FastAPI and Postgres."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "remote-emea-open",
+      "expected": "apply",
+      "title": "Backend Engineer Intern",
+      "org": "Acme Docs",
+      "location": "Remote (EMEA)",
+      "remote_type": "remote",
+      "description": "Python, FastAPI, Docker and Postgres. Summer 2027."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "months-of-experience-not-length",
+      "expected": "apply",
+      "title": "Machine Learning Intern",
+      "org": "Acme Audio",
+      "location": "Paris",
+      "remote_type": "hybrid",
+      "description": "Python and PyTorch. 6 months of experience with audio models is a plus."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "fr",
+      "opportunity_type": "internship",
+      "id": "stage-ete-2-mois",
+      "expected": "apply",
+      "title": "Stage Développeur Full-Stack - Été 2027",
+      "org": "Acme Lyon",
+      "location": "Lyon",
+      "remote_type": "onsite",
+      "description": "Stage de 2 mois. React, TypeScript et Node."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "fr",
+      "opportunity_type": "internship",
+      "id": "founding-year-not-a-date",
+      "expected": "apply",
+      "title": "Data Scientist Intern",
+      "org": "Acme Retail FR",
+      "location": "Paris",
+      "remote_type": "onsite",
+      "description": "La société a été créée en 2019. Python, SQL et PyTorch au quotidien."
     }
   ]
 }

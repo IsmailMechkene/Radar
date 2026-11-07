@@ -5,9 +5,10 @@ import { migrate } from '../src/core/db/migrate';
 import { getOpportunityDetail, upsertOpportunity } from '../src/core/db/opportunities';
 import { insertSource } from '../src/core/db/sources';
 import { loadSampleData } from '../src/core/dev/sample';
+import { DEFAULT_WHEN } from '../src/core/rules/defaults';
 import {
-  BONUS_POINTS,
   compileRules,
+  FIT_MAX,
   fold,
   originalSpan,
   scoreOpportunity,
@@ -18,6 +19,7 @@ import { profileFromSettings, SCORING_SETTING_KEYS } from '../src/core/rules/pro
 import { rescoreAll } from '../src/core/rules/rescore';
 import { parseRules, type Rules } from '../src/core/rules/schema';
 import { STRICTNESS } from '../src/core/rules/thresholds';
+import { monthIndex, periodFits, readLengths, readPeriods } from '../src/core/rules/when';
 import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import { tempDb } from './helpers';
 
@@ -49,16 +51,43 @@ const kinds = (r: ReturnType<typeof score>, kind: string) =>
   r.breakdown.signals.filter((s) => s.kind === kind);
 
 describe('rules file', () => {
-  it('seeds/rules.json is valid; strictness picks the thresholds', () => {
+  it('seeds/rules.json is valid; strictness picks the fit cut-offs', () => {
+    expect(rules.version).toBe(3);
     expect(rules.strictness).toBe('normal');
-    expect(STRICTNESS[rules.strictness]).toEqual({ apply: 65, maybe: 40 });
+    expect(STRICTNESS[rules.strictness]).toEqual({ apply: 60, maybe: 35 });
+    expect(rules.when).toEqual(DEFAULT_WHEN);
     expect(() => parseRules({ ...rulesRaw, strictness: 'loose' })).toThrow();
     expect(() => parseRules({ ...rulesRaw, extra: 1 })).toThrow();
+    expect(() => parseRules({ ...rulesRaw, when: { ...rules.when, from: '2027-13' } })).toThrow();
   });
 
-  it('converts version 1 rules (saved or synced) and keeps every list', () => {
-    // The last version 1 seed converts to exactly today's seed.
-    expect(parseRules(read('fixtures/rules/rules-v1.json'))).toEqual(rules);
+  it('converts version 2 and version 1 rules (saved or synced) and keeps every list', () => {
+    const v2 = read('fixtures/rules/rules-v2.json') as {
+      factors: { role: { groups: { terms: string[] }[] }; skills: { terms: string[] } };
+      bonuses: { visa: string[]; watchlist: string[] };
+      out: { titleWords: string[]; workAuth: string[] };
+      checks: unknown;
+      regions: unknown;
+    };
+    const fromV2 = parseRules(v2);
+    expect(fromV2.role.groups.map((g) => g.level)).toEqual(['top', 'good', 'some']);
+    expect(fromV2.role.groups.map((g) => g.terms)).toEqual(
+      v2.factors.role.groups.map((g) => g.terms),
+    );
+    expect(fromV2.skills.terms).toEqual(v2.factors.skills.terms);
+    expect(fromV2.perks.visa).toEqual(v2.bonuses.visa);
+    expect(fromV2.watchlist).toEqual(v2.bonuses.watchlist);
+    expect(fromV2.out.titleWords).toEqual(v2.out.titleWords);
+    expect(fromV2.out.workAuth).toEqual(v2.out.workAuth);
+    expect(fromV2.checks).toEqual(v2.checks);
+    expect(fromV2.regions).toEqual(v2.regions);
+    // The new parts take the seed's values.
+    expect(fromV2.when).toEqual(rules.when);
+    expect(fromV2.access).toEqual(rules.access);
+    expect(fromV2.out.otherRoles).toEqual(rules.out.otherRoles);
+    expect(fromV2.skills.tech).toEqual(rules.skills.tech);
+    // The last version 1 seed converts to exactly the last version 2 seed, then on.
+    expect(parseRules(read('fixtures/rules/rules-v1.json'))).toEqual(fromV2);
   });
 });
 
@@ -76,38 +105,139 @@ describe('labelled postings (SPEC M4)', () => {
   });
 });
 
-describe('scoring details', () => {
-  it('four factors weighted by importance, bonuses on top; the summary explains it', () => {
-    const r = score(input(byId('ml-intern-paris-visa')));
-    expect(r.breakdown.version).toBe(2);
-    expect(kinds(r, 'factor').map((s) => [s.id, s.importance, s.rating])).toEqual([
-      ['role', 'high', 'strong'],
-      ['internship', 'low', 'strong'],
-      ['skills', 'normal', 'strong'],
-      ['location', 'low', 'strong'],
-    ]);
-    expect(kinds(r, 'bonus').map((s) => [s.id, s.points, s.detail])).toEqual([
-      ['visa', 10, '“We sponsor”'],
-      ['watchlist', 5, 'On your watchlist'],
-    ]);
-    expect(r.breakdown.summary).toBe('AI/ML title, Python + PyTorch, internship, remote');
-    // Factors alone add up to the score when no bonus applies.
-    const plain = score(input(byId('frontend-intern-paris')));
-    expect(plain.breakdown.signals.reduce((n, s) => n + s.points, 0)).toBe(plain.score);
+describe('when and how long (parser)', () => {
+  const W = { from: monthIndex('2027-06'), to: monthIndex('2027-09') };
+  const fits = (title: string, description = '') =>
+    readPeriods(title, description, 2).map((p) => periodFits(p, W.from, W.to, 2));
+
+  it('reads seasons, month ranges and start months with a year', () => {
+    expect(fits('Software Engineer Intern (Summer 2027)')).toEqual([true]);
+    expect(fits('Summer Internship Program 2027')).toEqual([true]);
+    expect(fits('2027 Summer Intern')).toEqual([true]);
+    expect(fits('Stage - Été 2027')).toEqual([true]);
+    expect(fits('Intern (Fall 2026)')).toEqual([false]);
+    expect(fits('Intern', 'Fall 2027 term.')).toEqual([false]); // one month inside the window
+    expect(fits('Co-op (Winter 2027)')).toEqual([false]);
+    expect(fits('Intern', 'From June to August 2027.')).toEqual([true]);
+    expect(fits('Intern', 'Du juin au septembre 2027.')).toEqual([true]);
+    expect(fits('Intern', 'Starting in January 2027.')).toEqual([false]);
+    expect(fits('Intern', 'Start date: June 2027.')).toEqual([true]);
+    expect(fits('Intern', 'À partir de juin 2027.')).toEqual([true]);
   });
 
-  it('importance moves the score; Off removes a factor', () => {
-    const base = input(byId('data-engineer-intern-tunis'));
-    const offLocation = structuredClone(rules);
-    offLocation.factors.location.importance = 'off';
-    const before = score(base);
-    const after = score(base, profile, compileRules(offLocation));
-    expect(kinds(after, 'factor').find((s) => s.id === 'location')!.points).toBe(0);
-    expect(after.score).not.toBe(before.score);
-    const allOff = structuredClone(rules);
-    for (const f of Object.values(allOff.factors)) f.importance = 'off';
-    // Only the watchlist bonus is left (Entrelacs).
-    expect(score(base, profile, compileRules(allOff)).score).toBe(BONUS_POINTS.watchlist);
+  it('ignores dates that are not the internship period', () => {
+    expect(readPeriods('Intern', 'Apply by March 31, 2027.', 2)).toEqual([]);
+    expect(readPeriods('Intern', 'La société a été créée en 2019.', 2)).toEqual([]);
+    expect(readPeriods('Intern', 'Founded in 2015, we raised in 2024.', 2)).toEqual([]);
+    // A year in the title only counts when nothing else is stated.
+    expect(readPeriods('Intern 2026', '', 2)).toMatchObject([{ yearOnly: true }]);
+    expect(readPeriods('Intern 2026', 'Summer 2027.', 2)).toHaveLength(1);
+  });
+
+  it('reads lengths in months and weeks, not experience or schedules', () => {
+    const l = (d: string) => readLengths('', d).map(({ min, max }) => [min, max]);
+    expect(l('A 6-month internship.')).toEqual([[6, 6]]);
+    expect(l('Stage de 6 mois.')).toEqual([[6, 6]]);
+    expect(l('Six months, remote.')).toEqual([[6, 6]]);
+    expect(l('Duration: 3 to 6 months.')).toEqual([[3, 6]]);
+    expect(l('A 12-week program.')).toEqual([[2.8, 2.8]]);
+    expect(l('6 months of experience with PyTorch.')).toEqual([]);
+    expect(l('6+ months experience.')).toEqual([]);
+    expect(l('Paid every 2 weeks; we shipped a lot in the past 6 months.')).toEqual([]);
+    expect(l('€800 a month.')).toEqual([]);
+  });
+
+  it('stays linear on long hostile input', () => {
+    const t = `${'summer internship '.repeat(20_000)}${'june '.repeat(20_000)}${'6 '.repeat(20_000)}`;
+    const start = performance.now();
+    readPeriods(t, t, 2);
+    readLengths(t, t);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe('scoring details', () => {
+  it('gates, then fit parts out of 100; the summary explains it', () => {
+    const r = score(input(byId('ml-intern-paris-visa')));
+    expect(r.breakdown.version).toBe(3);
+    expect(kinds(r, 'gate').map((s) => [s.id, s.state])).toEqual([
+      ['when', 'yes'],
+      ['length', 'unclear'],
+      ['access', 'yes'],
+    ]);
+    expect(kinds(r, 'fit').map((s) => [s.id, s.points, s.max])).toEqual([
+      ['role', 45, 45],
+      ['skills', 25, 25],
+      ['company', 10, 10],
+      ['perks', 10, 10],
+      ['preference', 9, 10],
+    ]);
+    expect(r.breakdown.summary).toBe('AI/ML title, 3/3 tools, watchlist, visa help');
+    expect(r.score).toBe(99);
+    // The fit parts add up to the score.
+    const plain = score(input(byId('frontend-intern-paris')));
+    expect(kinds(plain, 'fit').reduce((n, s) => n + s.points, 0)).toBe(plain.score);
+    expect(Object.values(FIT_MAX).reduce((n, v) => n + v, 0)).toBe(100);
+  });
+
+  it('a non-engineering role is out even with an AI word in the title', () => {
+    const sales = score(input(byId('ai-sales-intern')));
+    expect(sales.breakdown.summary).toBe('Out: “Sales” role, not engineering');
+    // ...unless the title also names engineering work.
+    const eng = score({ ...input(byId('ai-sales-intern')), title: 'Sales Engineer Intern' });
+    expect(kinds(eng, 'out')).toEqual([]);
+  });
+
+  it('a period or length outside your window puts a posting out, with what it said', () => {
+    expect(score(input(byId('fall-2026-intern'))).breakdown.summary).toBe(
+      'Out: When: “Fall 2026” (Sep–Dec 2026), you are free Jun–Sep 2027',
+    );
+    expect(score(input(byId('stage-ia-paris-fr'))).breakdown.summary).toBe(
+      'Out: Length: “6 mois”, you can stay up to 3 months',
+    );
+    // A longer stay allowed in the rules lets it in.
+    const longer = compileRules({ ...rules, when: { ...rules.when, maxMonths: 6 } });
+    expect(score(input(byId('stage-ia-paris-fr')), profile, longer).verdict).toBe('apply');
+    // A PFE's length is not checked.
+    const pfe = { ...input(byId('stage-ia-paris-fr')), opportunity_type: 'pfe' as const };
+    expect(kinds(score(pfe), 'gate').find((g) => g.id === 'length')!.state).toBe('unclear');
+  });
+
+  it('where you can work: remote limits, hard countries and visa help', () => {
+    expect(score(input(byId('remote-us-only'))).breakdown.summary).toBe(
+      'Out: Work there: Remote only from “US”, not where you live',
+    );
+    expect(kinds(score(input(byId('remote-emea-open'))), 'gate')[2]).toMatchObject({
+      state: 'yes',
+      detail: 'Remote from “EMEA”, open to you',
+    });
+    const us = score(input(byId('us-onsite-no-sponsorship-info')));
+    expect(us.verdict).toBe('maybe');
+    expect(us.breakdown.summary).toMatch(/^Check first: Work there: United States/);
+    // Visa help in the posting opens a hard country.
+    const sponsored = score({
+      ...input(byId('us-onsite-no-sponsorship-info')),
+      description: 'LLM evaluation with Python and PyTorch. Summer 2027. We sponsor visas.',
+    });
+    expect(sponsored.verdict).toBe('apply');
+    // France is easy; Germany passes with a visa note.
+    expect(kinds(score(input(byId('frontend-intern-paris'))), 'gate')[2]!.state).toBe('yes');
+    const berlin = score(input(byId('fullstack-intern-berlin')));
+    expect(kinds(berlin, 'gate')[2]!.state).toBe('unclear');
+    expect(berlin.verdict).toBe('apply');
+    expect(berlin.eligibilityNotes).toMatch(/^Work there: Germany\. You need a visa/);
+  });
+
+  it('skills are coverage of the tools named, counted once each', () => {
+    const r = score({
+      ...input(byId('fullstack-intern-berlin')),
+      description: 'Node.js, React, Java, Kotlin, Kafka and AWS.',
+    });
+    const skills = kinds(r, 'fit').find((s) => s.id === 'skills')!;
+    expect(skills.detail).toBe(
+      '2 of 6 tools named are yours: Node.js, React · not yours: Java, Kotlin, AWS',
+    );
+    expect(skills.points).toBe(8);
   });
 
   it('out reasons lead the summary; out postings keep a score for sorting', () => {
@@ -126,17 +256,17 @@ describe('scoring details', () => {
     expect(passed.breakdown.summary).toBe('Out: Deadline passed');
   });
 
-  it('a check holds a high score at Maybe and says what to check', () => {
+  it('a check holds a high fit at Maybe and says what to check', () => {
     const gpa = score(input(byId('ugrip-gpa')));
-    expect(gpa.score).toBeGreaterThanOrEqual(65);
+    expect(gpa.score).toBeGreaterThanOrEqual(60);
     expect(gpa.verdict).toBe('maybe');
     expect(gpa.breakdown.summary).toBe('Check first: GPA: “CGPA of 3.5/4” asked');
     expect(gpa.eligibilityNotes).toBe(
       'GPA requirement: “CGPA of 3.5/4” requested. Your 15/20 is unverified',
     );
     const auth = score(input(byId('authorized-to-work-us')));
-    expect(auth.eligibilityNotes).toBe(
-      'Work authorization: “must be authorized to work” may exclude you',
+    expect(auth.eligibilityNotes).toMatch(
+      /^Work authorization: “must be authorized to work” may exclude you/,
     );
     const pfe = score(input(byId('pfe-rl-tunis-watchlist')));
     expect(pfe.eligibilityNotes).toBe(
@@ -149,19 +279,21 @@ describe('scoring details', () => {
     const devops = input(byId('devops-intern-warsaw'));
     expect(score(devops).verdict).toBe('maybe');
     const relaxed = compileRules({ ...rules, strictness: 'relaxed' });
-    expect(score(devops, profile, relaxed).verdict).toBe('apply');
+    expect(score(input(byId('data-engineer-intern-tunis')), profile, relaxed).verdict).toBe(
+      'apply',
+    );
     const strict = compileRules({ ...rules, strictness: 'strict' });
-    const ds = input(byId('right-to-work-uk'));
-    expect(score(ds).verdict).toBe('maybe');
-    expect(score(ds, profile, strict).verdict).toBe('skip');
+    const frontend = input(byId('frontend-intern-paris'));
+    expect(score(frontend).verdict).toBe('maybe');
+    expect(score(frontend, profile, strict).verdict).toBe('skip');
   });
 
   it('search mode "all" keeps regular jobs; "internships" puts them out', () => {
     const job = input(byId('fulltime-backend-not-internship'));
     expect(score(job).verdict).toBe('skip');
     const all = score(job, { ...profile, searchMode: 'all' });
-    expect(all.verdict).toBe('apply');
     expect(kinds(all, 'out')).toEqual([]);
+    expect(all.verdict).not.toBe('skip');
   });
 
   it('a remote-only or on-site-only preference puts the other workplace out', () => {
@@ -169,15 +301,15 @@ describe('scoring details', () => {
     expect(score(onsite, { ...profile, remotePreference: 'remote_only' }).breakdown.summary).toBe(
       'Out: on-site (you want remote only)',
     );
-    const remote = input(byId('backend-intern-remote-eu'));
+    const remote = input(byId('remote-emea-open'));
     expect(score(remote, { ...profile, remotePreference: 'onsite_only' }).verdict).toBe('skip');
   });
 
-  it('student titles may contain "manager" (a partial role) but never "senior"', () => {
+  it('student titles may contain "manager" (a Some role) but never "senior"', () => {
     const pm = score(input(byId('product-manager-intern-allowed')));
     expect(pm.verdict).toBe('maybe');
-    expect(kinds(pm, 'factor')[0]).toMatchObject({
-      rating: 'partial',
+    expect(kinds(pm, 'fit')[0]).toMatchObject({
+      points: 20,
       detail: '“AI” in title, but a “Manager” role',
     });
     const seniorIntern = { ...input(byId('ml-intern-paris-visa')), title: 'Senior ML Intern' };
@@ -186,13 +318,14 @@ describe('scoring details', () => {
 
   it('matches accents both ways and on word boundaries', () => {
     expect(fold('Développeur Back-End')).toBe('developpeur back-end');
+    const role = (o: ScoringInput) => kinds(score(o), 'fit').find((s) => s.id === 'role')!.points;
     const fr = { ...input(byId('software-intern-sfax')), title: 'Developpeur backend stagiaire' };
-    expect(score(fr).breakdown.signals[0]!.points).toBeGreaterThan(0);
+    expect(role(fr)).toBeGreaterThan(0);
     const internal = {
       ...input(byId('fulltime-backend-not-internship')),
       title: 'Internal Tools Specialist',
     };
-    expect(score(internal).breakdown.signals[0]!.points).toBe(0);
+    expect(role(internal)).toBe(0);
   });
 
   it('quotes matched terms from the original text when fold changes the length', () => {
@@ -203,11 +336,11 @@ describe('scoring details', () => {
     expect(originalSpan(text, folded, at, 'python'.length)).toBe('Python');
     expect(originalSpan(text, folded, folded.indexOf('fine'), 4)).toBe('ﬁne');
     expect(originalSpan('Plain Python', 'plain python', 6, 6)).toBe('Python');
-    const o = { ...input(byId('ml-intern-paris-visa')), description: text };
-    expect(score(o).breakdown.summary).toContain('Python + PyTorch');
+    const o = { ...input(byId('ml-intern-paris-visa')), description: `${text} Summer… 2027` };
+    expect(kinds(score(o), 'fit')[1]!.detail).toContain('Python, PyTorch');
   });
 
-  it('freshness and a future deadline no longer move the score', () => {
+  it('freshness and a future deadline do not move the score', () => {
     const base = input(byId('frontend-intern-paris'));
     const later = score({
       ...base,
@@ -264,11 +397,14 @@ describe('rescoreAll', () => {
     expect(getOpportunityDetail(t.db, id)!.verdict).toBe('maybe');
 
     const heavier: Rules = structuredClone(rules);
-    heavier.factors.role.groups.find((g) => g.label === 'Engineering title')!.match = 'strong';
+    heavier.role.groups.find((g) => g.label === 'Engineering title')!.level = 'top';
     rescoreAll(t.db, compileRules(heavier), profile, NOW);
     const after = getOpportunityDetail(t.db, id)!;
     expect(after.verdict).toBe('apply');
-    expect(after.breakdown?.signals[0]).toMatchObject({ id: 'role', rating: 'strong' });
+    expect(after.breakdown?.signals.find((s) => s.id === 'role')).toMatchObject({
+      kind: 'fit',
+      points: 45,
+    });
   });
 
   it('stores flags, is idempotent and leaves development sample rows alone', () => {

@@ -1,6 +1,12 @@
 {
-  "version": 2,
+  "version": 3,
   "strictness": "normal",
+  "when": {
+    "from": "2027-06",
+    "to": "2027-09",
+    "minMonths": 2,
+    "maxMonths": 3
+  },
   "out": {
     "titleWords": [
       "senior",
@@ -18,9 +24,36 @@
       "phd required",
       "phd",
       "ph.d",
-      "doctoral"
+      "doctoral",
+      "new grad",
+      "new graduate"
     ],
     "allowedInStudentTitles": ["lead", "manager"],
+    "otherRoles": [
+      "sales",
+      "account executive",
+      "account manager",
+      "business development",
+      "marketing",
+      "recruiter",
+      "recruiting",
+      "talent acquisition",
+      "human resources",
+      "hr",
+      "legal",
+      "lawyer",
+      "finance",
+      "accounting",
+      "accountant",
+      "customer success",
+      "customer support",
+      "it support",
+      "designer",
+      "copywriter",
+      "communications",
+      "partnerships",
+      "office"
+    ],
     "studentTypes": ["internship", "pfe", "program"],
     "workAuth": [
       "us persons only",
@@ -93,125 +126,142 @@
     ],
     "spokenLanguages": ["english", "french", "arabic"]
   },
-  "factors": {
-    "role": {
-      "importance": "high",
-      "groups": [
-        {
-          "label": "AI/ML title",
-          "match": "strong",
-          "terms": [
-            "machine learning",
-            "ml",
-            "ai",
-            "ia",
-            "artificial intelligence",
-            "deep learning",
-            "llm",
-            "llms",
-            "nlp",
-            "computer vision",
-            "applied scientist",
-            "research engineer",
-            "research scientist",
-            "data scientist",
-            "mlops",
-            "genai",
-            "generative ai",
-            "reinforcement learning",
-            "intelligence artificielle",
-            "apprentissage automatique",
-            "research intern",
-            "research internship",
-            "research internships"
-          ]
-        },
-        {
-          "label": "Software title",
-          "match": "strong",
-          "terms": [
-            "backend",
-            "back-end",
-            "back end",
-            "full-stack",
-            "fullstack",
-            "full stack",
-            "software engineer",
-            "software engineering",
-            "software developer",
-            "platform engineer",
-            "développeur",
-            "ingénieur logiciel",
-            "softwareentwickler"
-          ]
-        },
-        {
-          "label": "Engineering title",
-          "match": "partial",
-          "terms": [
-            "data engineer",
-            "data engineering",
-            "frontend",
-            "front-end",
-            "devops",
-            "cloud",
-            "developer",
-            "engineer",
-            "engineering",
-            "ingénieur",
-            "entwickler",
-            "informatik"
-          ]
-        }
-      ]
-    },
-    "internship": {
-      "importance": "low",
-      "terms": [
-        "summer 2027",
-        "2027",
-        "8 weeks",
-        "2 months",
-        "two months",
-        "2 mois",
-        "deux mois",
-        "student",
-        "students",
-        "étudiant",
-        "étudiante",
-        "summer internship",
-        "stage d’été",
-        "stage d'été"
-      ]
-    },
-    "skills": {
-      "importance": "normal",
-      "terms": [
-        "python",
-        "typescript",
-        "javascript",
-        "fastapi",
-        "node",
-        "node.js",
-        "react",
-        "pytorch",
-        "tensorflow",
-        "jax",
-        "llm",
-        "llms",
-        "rag",
-        "postgres",
-        "postgresql",
-        "sql",
-        "docker",
-        "kubernetes",
-        "transformers",
-        "hugging face"
-      ]
-    },
-    "location": {
-      "importance": "low"
-    }
+  "role": {
+    "groups": [
+      {
+        "label": "AI/ML title",
+        "level": "top",
+        "terms": [
+          "machine learning",
+          "ml",
+          "ai",
+          "ia",
+          "artificial intelligence",
+          "deep learning",
+          "llm",
+          "llms",
+          "nlp",
+          "computer vision",
+          "applied scientist",
+          "research engineer",
+          "research scientist",
+          "data scientist",
+          "data science",
+          "mlops",
+          "genai",
+          "generative ai",
+          "reinforcement learning",
+          "intelligence artificielle",
+          "apprentissage automatique",
+          "research intern",
+          "research internship",
+          "research internships"
+        ]
+      },
+      {
+        "label": "Software title",
+        "level": "good",
+        "terms": [
+          "backend",
+          "back-end",
+          "back end",
+          "full-stack",
+          "fullstack",
+          "full stack",
+          "software engineer",
+          "software engineering",
+          "software developer",
+          "platform engineer",
+          "développeur",
+          "ingénieur logiciel",
+          "softwareentwickler"
+        ]
+      },
+      {
+        "label": "Engineering title",
+        "level": "some",
+        "terms": [
+          "data engineer",
+          "data engineering",
+          "frontend",
+          "front-end",
+          "devops",
+          "cloud",
+          "developer",
+          "engineer",
+          "engineering",
+          "ingénieur",
+          "entwickler",
+          "informatik"
+        ]
+      }
+    ]
+  },
+  "skills": {
+    "terms": [
+      "python",
+      "typescript",
+      "javascript",
+      "fastapi",
+      "node",
+      "node.js",
+      "react",
+      "pytorch",
+      "tensorflow",
+      "jax",
+      "llm",
+      "llms",
+      "rag",
+      "postgres",
+      "postgresql",
+      "sql",
+      "docker",
+      "kubernetes",
+      "transformers",
+      "hugging face"
+    ],
+    "tech": [
+      "java",
+      "spring boot",
+      "kotlin",
+      "scala",
+      "golang",
+      "rust",
+      "c++",
+      "c#",
+      ".net",
+      "ruby",
+      "rails",
+      "php",
+      "laravel",
+      "swift",
+      "ios",
+      "android",
+      "flutter",
+      "vue",
+      "angular",
+      "svelte",
+      "next.js",
+      "django",
+      "flask",
+      "graphql",
+      "aws",
+      "gcp",
+      "azure",
+      "terraform",
+      "kafka",
+      "spark",
+      "airflow",
+      "mongodb",
+      "redis",
+      "elasticsearch",
+      "snowflake",
+      "dbt",
+      "matlab",
+      "unity",
+      "salesforce",
+      "sap"
+    ]
   },
   "regions": {
     "Europe": [
@@ -288,7 +338,197 @@
     "Tunisia": ["tunisia", "tunisie", "tunis", "sfax", "sousse", "ariana"],
     "Remote": ["remote", "anywhere", "worldwide", "werken op afstand"]
   },
-  "bonuses": {
+  "access": {
+    "home": [
+      "tunisia",
+      "tunisie",
+      "tunis",
+      "sfax",
+      "sousse",
+      "ariana",
+      "africa",
+      "north africa",
+      "mena",
+      "emea",
+      "worldwide",
+      "anywhere",
+      "global"
+    ],
+    "countries": [
+      {
+        "name": "France",
+        "access": "easy",
+        "note": "With a convention de stage from your school you can get the intern visa",
+        "terms": [
+          "france",
+          "paris",
+          "lyon",
+          "toulouse",
+          "grenoble",
+          "marseille",
+          "lille",
+          "nice",
+          "sophia antipolis",
+          "bordeaux",
+          "nantes",
+          "rennes"
+        ]
+      },
+      {
+        "name": "United Arab Emirates",
+        "access": "easy",
+        "note": "Employers there usually arrange the visa",
+        "terms": ["uae", "united arab emirates", "abu dhabi", "dubai"]
+      },
+      {
+        "name": "Saudi Arabia",
+        "access": "easy",
+        "note": "Employers and programs there usually arrange the visa",
+        "terms": ["saudi arabia", "riyadh", "jeddah", "thuwal"]
+      },
+      {
+        "name": "Qatar",
+        "access": "easy",
+        "note": "Employers there usually arrange the visa",
+        "terms": ["qatar", "doha"]
+      },
+      {
+        "name": "Germany",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": [
+          "germany",
+          "deutschland",
+          "berlin",
+          "munich",
+          "munchen",
+          "hamburg",
+          "cologne",
+          "frankfurt",
+          "stuttgart"
+        ]
+      },
+      {
+        "name": "Netherlands",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["netherlands", "amsterdam", "rotterdam", "utrecht", "eindhoven", "delft"]
+      },
+      {
+        "name": "Belgium",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["belgium", "brussels", "antwerp", "ghent"]
+      },
+      {
+        "name": "Switzerland",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["switzerland", "zurich", "geneva", "lausanne", "basel"]
+      },
+      {
+        "name": "United Kingdom",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": [
+          "united kingdom",
+          "uk",
+          "london",
+          "cambridge",
+          "oxford",
+          "edinburgh",
+          "manchester"
+        ]
+      },
+      {
+        "name": "Ireland",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["ireland", "dublin"]
+      },
+      {
+        "name": "Spain",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["spain", "madrid", "barcelona", "valencia"]
+      },
+      {
+        "name": "Portugal",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["portugal", "lisbon", "porto"]
+      },
+      {
+        "name": "Italy",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["italy", "milan", "rome", "turin"]
+      },
+      {
+        "name": "Austria",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["austria", "vienna", "linz"]
+      },
+      {
+        "name": "Poland",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["poland", "warsaw", "krakow", "wroclaw"]
+      },
+      {
+        "name": "Nordics",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": [
+          "sweden",
+          "stockholm",
+          "denmark",
+          "copenhagen",
+          "norway",
+          "oslo",
+          "finland",
+          "helsinki"
+        ]
+      },
+      {
+        "name": "Luxembourg",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["luxembourg"]
+      },
+      {
+        "name": "Canada",
+        "access": "possible",
+        "note": "You need a visa or work permit for this internship; check the employer helps",
+        "terms": ["canada", "toronto", "montreal", "vancouver", "ottawa", "waterloo"]
+      },
+      {
+        "name": "United States",
+        "access": "hard",
+        "note": "Interns there usually need US work authorization (CPT) or a J-1 sponsor",
+        "terms": [
+          "united states",
+          "usa",
+          "us",
+          "u.s.",
+          "new york",
+          "san francisco",
+          "palo alto",
+          "mountain view",
+          "menlo park",
+          "sunnyvale",
+          "seattle",
+          "boston",
+          "austin",
+          "chicago",
+          "los angeles",
+          "redmond"
+        ]
+      }
+    ]
+  },
+  "perks": {
     "visa": [
       "visa sponsorship",
       "sponsor visas",
@@ -303,21 +543,33 @@
       "international students",
       "international applicants welcome"
     ],
-    "watchlist": [
-      "Hugging Face",
-      "Mistral AI",
-      "Cohere",
-      "DeepL",
-      "Photoroom",
-      "Weaviate",
-      "InstaDeep",
-      "Entrelacs",
-      "MBZUAI",
-      "KAUST",
-      "IAESTE Tunisia",
-      "Google Summer of Code"
+    "paid": [
+      "paid internship",
+      "paid intern",
+      "stipend",
+      "monthly allowance",
+      "competitive salary",
+      "housing",
+      "accommodation provided",
+      "gratification",
+      "remuneration",
+      "stage remunere"
     ]
   },
+  "watchlist": [
+    "Hugging Face",
+    "Mistral AI",
+    "Cohere",
+    "DeepL",
+    "Photoroom",
+    "Weaviate",
+    "InstaDeep",
+    "Entrelacs",
+    "MBZUAI",
+    "KAUST",
+    "IAESTE Tunisia",
+    "Google Summer of Code"
+  ],
   "checks": {
     "workAuth": [
       "must be authorized to work",

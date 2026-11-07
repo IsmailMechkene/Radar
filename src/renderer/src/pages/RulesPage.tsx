@@ -1,4 +1,12 @@
-import { ChevronDown, ChevronUp, RefreshCw, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { PreviewItem, Rules, RulesState } from '../../../shared/ipc';
 import { VerdictBadge, type Verdict } from '../../components/Badge';
@@ -15,23 +23,31 @@ import { cn } from '../../components/lib/cn';
 import { notifyDataChanged } from '../lib/data-events';
 import { VERDICT_LABELS } from '../lib/opportunities';
 import {
+  ACCESS_HELP,
+  ACCESS_SEGMENTS,
+  addCountry,
   canRemove,
-  FACTORS,
-  IMPORTANCE_SEGMENTS,
+  countryList,
+  FIT_PARTS,
+  LEVEL_SEGMENTS,
   listById,
+  removeCountry,
   rescoreSummary,
   roleGroupList,
   sameRules,
   scorePreview,
-  setGroupMatch,
-  setImportance,
+  setCountryAccess,
+  setCountryNote,
+  setGroupLevel,
   setStrictness,
+  setWhen,
   signed,
   STRICTNESS_SEGMENTS,
   verdictReason,
+  whenProblem,
   type ListDef,
 } from '../lib/rules';
-import { BONUS_POINTS } from '../../../core/rules/engine';
+import { FIT_MAX, PERK_POINTS } from '../../../core/rules/engine';
 import { STRICTNESS } from '../../../core/rules/thresholds';
 import { profileFromSettings } from '../../../core/rules/profile';
 import { cleanIpcError } from '../lib/settings-helpers';
@@ -86,7 +102,7 @@ function Keywords({
           key={item}
           label={item}
           tone={list.tone}
-          removeDisabled={!canRemove(items)}
+          removeDisabled={!canRemove(items, list.min)}
           onRemove={() =>
             onChange(
               list.set(
@@ -180,11 +196,14 @@ function Row({
   onChange,
   open,
   onToggle,
+  extra,
 }: {
   title: string;
   description: string;
   changed: boolean;
   control?: ReactNode;
+  /** Shown in the open panel above the keywords (a country's note and Remove). */
+  extra?: ReactNode;
   list?: ListDef;
   draft: Rules;
   onChange: (r: Rules) => void;
@@ -217,6 +236,7 @@ function Row({
       </div>
       {list && open && (
         <ListPanel>
+          {extra}
           <Keywords list={list} rules={draft} onChange={onChange} />
         </ListPanel>
       )}
@@ -225,36 +245,58 @@ function Row({
 }
 
 /** A rule set elsewhere (Settings) or built in: shown so every reason in a result is listed here. */
-function FixedRow({ title, description }: { title: string; description: string }) {
+function FixedRow({
+  title,
+  description,
+  control,
+}: {
+  title: string;
+  description: string;
+  control?: ReactNode;
+}) {
   return (
-    <div className="hairline-t border-line py-2 first:border-0">
-      <div className="text-body font-medium">{title}</div>
-      <div className="text-footnote text-fg-3">{description}</div>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_8.5rem] items-center gap-3.5 hairline-t border-line py-2 first:border-0">
+      <div className="min-w-0">
+        <div className="text-body font-medium">{title}</div>
+        <div className="text-footnote text-fg-3">{description}</div>
+      </div>
+      <div>{control}</div>
+      <div />
     </div>
+  );
+}
+
+/** "+10" / "up to 45" beside a fit row, in green like the points on a posting. */
+function Points({ children }: { children: ReactNode }) {
+  return (
+    <span className="text-body font-semibold whitespace-nowrap text-green tabular-nums">
+      {children}
+    </span>
   );
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-const MATCH_SEGMENTS = [
-  { value: 'strong', label: 'Strong' },
-  { value: 'partial', label: 'Partial' },
-] as const;
-const OUT_LISTS = ['titleWords', 'allowedInStudentTitles', 'workAuthOut', 'spokenLanguages'];
-const BONUS_LISTS = [
-  ['visa', BONUS_POINTS.visa],
-  ['watchlist', BONUS_POINTS.watchlist],
-] as const;
+const OUT_LISTS = [
+  'titleWords',
+  'allowedInStudentTitles',
+  'otherRoles',
+  'workAuthOut',
+  'spokenLanguages',
+];
 const CHECK_LISTS = ['workAuthCheck', 'experience', 'agreement'];
 
 const SECTIONS = [
   { id: 'rules-strictness', label: 'Strictness' },
-  { id: 'rules-factors', label: 'What matters' },
+  { id: 'rules-when', label: 'When' },
   { id: 'rules-out', label: 'Out' },
-  { id: 'rules-bonuses', label: 'Bonuses' },
+  { id: 'rules-access', label: 'Where you can work' },
+  { id: 'rules-fit', label: 'Fit' },
   { id: 'rules-checks', label: 'Checks' },
 ] as const;
+
+const fitPart = (id: keyof typeof FIT_MAX) => FIT_PARTS.find((p) => p.id === id)!;
 
 export function RulesPage() {
   const { settings } = useSettings();
@@ -268,6 +310,7 @@ export function RulesPage() {
   // The one list open for editing (a list id or "role-<i>"); the rest stay folded.
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (id: string) => setOpen((o) => (o === id ? null : id));
+  const [addingCountry, setAddingCountry] = useState('');
 
   const load = useCallback(
     () =>
@@ -295,7 +338,8 @@ export function RulesPage() {
   const rows = useMemo(() => {
     if (!draft || !profile) return [];
     try {
-      return scorePreview(preview, draft, profile, new Date());
+      // A half-edited window (a month field cleared) shows no preview until it is valid again.
+      return whenProblem(draft.when) ? [] : scorePreview(preview, draft, profile, new Date());
     } catch (err) {
       console.error('[rules] preview failed', err);
       return [];
@@ -348,6 +392,7 @@ export function RulesPage() {
   }
 
   const saved = state.rules;
+  const problem = whenProblem(draft.when);
   const thresholds = STRICTNESS[draft.strictness];
   const rowProps = (id: string) => ({
     draft,
@@ -374,7 +419,7 @@ export function RulesPage() {
       <div className="mb-5 flex items-end justify-between gap-4">
         <PageTitle
           title="Rules"
-          subtitle="Filter first, then rank. Every reason on a result traces back to one line here."
+          subtitle="Can you apply, then how well it fits. Every reason on a result traces back to one line here."
         />
         <div className="flex gap-2">
           {state.custom && !dirty && (
@@ -390,7 +435,7 @@ export function RulesPage() {
           <Button
             variant="primary"
             icon={RefreshCw}
-            disabled={busy}
+            disabled={busy || (dirty && problem !== null)}
             onClick={() =>
               dirty
                 ? void run('Rules saved', () => window.radar.rules.save(draft))
@@ -429,7 +474,7 @@ export function RulesPage() {
           <Card
             id="rules-strictness"
             title="Strictness"
-            description="Each posting scores out of 100. Below Maybe is Skip; results are never deleted."
+            description="Fit is out of 100. A posting that passes every gate is Apply or Maybe from these cut-offs, else Skip; results are never deleted."
           >
             <div className="mt-1 mb-2.5 flex h-7 overflow-hidden rounded-sm text-caption font-semibold">
               <div
@@ -465,59 +510,72 @@ export function RulesPage() {
           </Card>
 
           <Card
-            id="rules-factors"
-            title="What matters"
-            description="Each factor rates a posting Strong, Partial or None. Importance sets how much it counts."
+            id="rules-when"
+            title="When"
+            description="When you are free and how long you can stay. A posting that states a period or length outside these is out; one that states none passes."
           >
-            {FACTORS.map((f) => (
-              <div key={f.id}>
-                <Row
-                  title={f.label}
-                  description={f.description}
-                  changed={
-                    saved.factors[f.id].importance !== draft.factors[f.id].importance ||
-                    (f.list
-                      ? !sameList(listById(f.list)!.get(saved), listById(f.list)!.get(draft))
-                      : false)
-                  }
-                  control={
-                    <SegmentedControl
-                      label={`${f.label} importance`}
-                      value={draft.factors[f.id].importance}
-                      segments={IMPORTANCE_SEGMENTS}
-                      onChange={(v) => setDraft(setImportance(draft, f.id, v))}
-                    />
-                  }
-                  list={f.list ? listById(f.list) : undefined}
-                  {...rowProps(f.id)}
+            <FixedRow
+              title="Free from"
+              description="The first month you can start"
+              control={
+                <TextInput
+                  size="sm"
+                  type="month"
+                  aria-label="Free from"
+                  value={draft.when.from}
+                  onChange={(e) => setDraft(setWhen(draft, { from: e.target.value }))}
                 />
-                {f.id === 'role' && (
-                  <div className="mb-1.5 ml-4 hairline-l border-line pl-3">
-                    {draft.factors.role.groups.map((g, i) => (
-                      <Row
-                        key={g.label}
-                        title={g.label}
-                        description={summary(g.terms)}
-                        changed={
-                          saved.factors.role.groups[i]?.match !== g.match ||
-                          !sameList(saved.factors.role.groups[i]?.terms ?? [], g.terms)
-                        }
-                        control={
-                          <SegmentedControl
-                            label={`${g.label} match`}
-                            value={g.match}
-                            segments={MATCH_SEGMENTS}
-                            onChange={(v) => setDraft(setGroupMatch(draft, i, v))}
-                          />
-                        }
-                        list={roleGroupList(i)}
-                        {...rowProps(`role-${i}`)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+              }
+            />
+            <FixedRow
+              title="Free until"
+              description="The last month you can work"
+              control={
+                <TextInput
+                  size="sm"
+                  type="month"
+                  aria-label="Free until"
+                  value={draft.when.to}
+                  onChange={(e) => setDraft(setWhen(draft, { to: e.target.value }))}
+                />
+              }
+            />
+            <FixedRow
+              title="Length in months"
+              description="Shortest you want (a period must give you this much inside your window) and longest you can stay. A PFE is not checked."
+              control={
+                <div className="flex items-center gap-1.5 text-subhead text-fg-2">
+                  <TextInput
+                    size="sm"
+                    type="number"
+                    min={0.5}
+                    max={24}
+                    step={0.5}
+                    className="w-14"
+                    aria-label="Shortest length in months"
+                    value={draft.when.minMonths}
+                    onChange={(e) =>
+                      setDraft(setWhen(draft, { minMonths: Number(e.target.value) }))
+                    }
+                  />
+                  to
+                  <TextInput
+                    size="sm"
+                    type="number"
+                    min={0.5}
+                    max={24}
+                    step={0.5}
+                    className="w-14"
+                    aria-label="Longest length in months"
+                    value={draft.when.maxMonths}
+                    onChange={(e) =>
+                      setDraft(setWhen(draft, { maxMonths: Number(e.target.value) }))
+                    }
+                  />
+                </div>
+              }
+            />
+            {problem && <div className="pt-1 text-footnote text-red">{problem}</div>}
           </Card>
 
           <Card
@@ -535,16 +593,128 @@ export function RulesPage() {
               description="On-site or hybrid when you want remote only, remote when you want on-site only (Settings)"
             />
             <FixedRow title="Deadline passed" description="The posting's deadline is over" />
+            <FixedRow title="Wrong time or too long" description="Outside your window in When" />
+            <FixedRow
+              title="Remote from somewhere else"
+              description="“Remote (US)” when you do not live there (Where you can work)"
+            />
           </Card>
 
           <Card
-            id="rules-bonuses"
-            title="Bonuses"
-            description="Added on top of the factors when a posting has them."
+            id="rules-access"
+            title="Where you can work"
+            description="On site: the country's row below, unless the posting offers visa help. Remote: open unless it is limited to somewhere you do not live. Starting points for you to correct, not legal advice."
           >
-            {BONUS_LISTS.map(([id, points]) =>
-              listRow(id, <span className="text-body font-semibold text-green">+{points}</span>),
-            )}
+            {listRow('home')}
+            {draft.access.countries.map((k, i) => (
+              <Row
+                key={`${i}-${k.name}`}
+                title={k.name}
+                description={`${ACCESS_HELP[k.access]} · ${k.note}`}
+                changed={JSON.stringify(saved.access.countries[i]) !== JSON.stringify(k)}
+                control={
+                  <SegmentedControl
+                    label={`${k.name} access`}
+                    value={k.access}
+                    segments={ACCESS_SEGMENTS}
+                    onChange={(v) => setDraft(setCountryAccess(draft, i, v))}
+                  />
+                }
+                extra={
+                  <div className="mb-2 flex items-center gap-2">
+                    <TextInput
+                      size="sm"
+                      className="min-w-0 flex-1"
+                      aria-label={`${k.name} note`}
+                      value={k.note}
+                      onChange={(e) => setDraft(setCountryNote(draft, i, e.target.value))}
+                    />
+                    <Button
+                      size="sm"
+                      variant="plain"
+                      icon={Trash2}
+                      onClick={() => {
+                        setOpen(null);
+                        setDraft(removeCountry(draft, i));
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                }
+                list={countryList(i)}
+                {...rowProps(`country-${i}`)}
+              />
+            ))}
+            <div className="hairline-t border-line pt-2.5">
+              <TextInput
+                size="sm"
+                className="w-44"
+                value={addingCountry}
+                aria-label="Add country"
+                placeholder="Add country…"
+                onChange={(e) => setAddingCountry(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  const v = addingCountry.trim();
+                  if (!v) return;
+                  if (
+                    draft.access.countries.some((k) => k.name.toLowerCase() === v.toLowerCase())
+                  ) {
+                    toast({ tone: 'error', message: `“${v}” is already in the list` });
+                    return;
+                  }
+                  setDraft(addCountry(draft, v));
+                  setAddingCountry('');
+                }}
+              />
+            </div>
+          </Card>
+
+          <Card
+            id="rules-fit"
+            title="Fit"
+            description="Ranks what passed the gates. Each part has a fixed share of 100, so a score reads the same everywhere."
+          >
+            <FixedRow
+              title="Role"
+              description={fitPart('role').description}
+              control={<Points>up to {FIT_MAX.role}</Points>}
+            />
+            <div className="mb-1.5 ml-4 hairline-l border-line pl-3">
+              {draft.role.groups.map((g, i) => (
+                <Row
+                  key={g.label}
+                  title={g.label}
+                  description={summary(g.terms)}
+                  changed={
+                    saved.role.groups[i]?.level !== g.level ||
+                    !sameList(saved.role.groups[i]?.terms ?? [], g.terms)
+                  }
+                  control={
+                    <SegmentedControl
+                      label={`${g.label} level`}
+                      value={g.level}
+                      segments={LEVEL_SEGMENTS}
+                      onChange={(v) => setDraft(setGroupLevel(draft, i, v))}
+                    />
+                  }
+                  list={roleGroupList(i)}
+                  {...rowProps(`role-${i}`)}
+                />
+              ))}
+            </div>
+            {listRow('skills', <Points>up to {FIT_MAX.skills}</Points>)}
+            {listRow('tech')}
+            {listRow('watchlist', <Points>+{FIT_MAX.company}</Points>)}
+            {listRow('visa', <Points>+{PERK_POINTS.visa}</Points>)}
+            {listRow('paid', <Points>+{PERK_POINTS.paid}</Points>)}
+            <FixedRow
+              title="Preference"
+              description={fitPart('preference').description}
+              control={<Points>up to {FIT_MAX.preference}</Points>}
+            />
           </Card>
 
           <Card
@@ -554,10 +724,18 @@ export function RulesPage() {
           >
             {CHECK_LISTS.map((id) => listRow(id))}
             <FixedRow
+              title="Hard country"
+              description="On site where Where you can work says Hard, and the posting offers no visa help"
+            />
+            <FixedRow
               title="GPA asked"
               description="“GPA 3.5/4”, “top 10% of class”: compared with your grade in Settings by you"
             />
             <FixedRow title="Posting in another language" description="Not in English or French" />
+            <FixedRow
+              title="No role named"
+              description="A high fit whose title names none of your roles"
+            />
           </Card>
         </div>
 

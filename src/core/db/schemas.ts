@@ -112,23 +112,28 @@ export type OpportunitySourceRow = z.output<typeof opportunitySourceRowSchema>;
 
 /**
  * Explainable score (SPEC section 6). Written by the rules engine into score_breakdown_json;
- * `summary` is the one-line reason shown under a row title. Version 1 (point weights) has signals
- * without `kind`; it stays readable until the posting is re-scored.
+ * `summary` is the one-line reason shown under a row title. Version 3: gates (can you apply:
+ * yes, unclear or no), fit parts (points out of `max`), out reasons and checks. Version 2
+ * (weighted factors and bonuses) and version 1 (point weights, no `kind`) stay readable until the
+ * posting is re-scored.
  */
 export const scoreSignalSchema = z.object({
   id: z.string().min(1),
-  /** Version 2: a weighted factor, a flat bonus, a reason it is out, or something to check. */
-  kind: z.enum(['factor', 'bonus', 'out', 'check']).optional(),
+  kind: z.enum(['gate', 'fit', 'factor', 'bonus', 'out', 'check']).optional(),
   label: z.string().min(1),
   detail: z.string(),
-  /** Factors only. */
+  /** Version 3 gates. */
+  state: z.enum(['yes', 'unclear', 'no']).optional(),
+  /** Version 3 fit parts: the most points this part can give. */
+  max: z.number().optional(),
+  /** Version 2 factors only. */
   importance: z.enum(['off', 'low', 'normal', 'high']).optional(),
   rating: z.enum(['strong', 'partial', 'none']).optional(),
   /** Points added to the score (negative only in version 1 penalties). */
   points: z.number(),
 });
 export const scoreBreakdownSchema = z.object({
-  version: z.union([z.literal(1), z.literal(2)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   summary: z.string(),
   signals: z.array(scoreSignalSchema),
 });

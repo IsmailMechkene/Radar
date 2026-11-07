@@ -129,10 +129,17 @@ repository.
 
 ## Scoring
 
-Every posting gets a score out of 100 and a verdict: **Apply** (65 or more), **Maybe** (40–64),
-**Skip** (below 40, or caught by a hard filter such as a senior title), or **Needs review** when
-eligibility is unclear (work authorization, GPA). The detail drawer lists each signal and its points.
-Keywords, weights and thresholds can be edited on the **Rules** page, which re-scores a live preview of your own postings as you drag and re-scores everything when you save; **Reset to defaults** goes back to [seeds/rules.json](seeds/rules.json); your role, region
+Every posting answers two questions, separately. **Can you apply?** Gates check when you are
+free and how long you can stay ("Summer 2027", "6 months"), and whether you can work there (a
+table of countries, remote roles limited to where you do not live, "US persons only"); a posting
+that fails one is **Skip** with that reason. **How well does it fit?** A score out of 100: role 45,
+skills 25 (the share of the tools it names that are yours), watchlist company 10, visa help or pay
+10, preferred region and workplace 10. Then **Apply** from 60, **Maybe** from 35, else **Skip**
+(Strictness moves these); something to check first (unclear work authorization, a hard country,
+a GPA asked) holds Apply at Maybe. The detail drawer shows each gate and each part's points.
+Your window, the country table, keyword lists and Strictness can be edited on the **Rules** page,
+which re-scores a live preview of your own postings as you edit and re-scores everything when you
+save; **Reset to defaults** goes back to [seeds/rules.json](seeds/rules.json); your role, region
 and remote preferences come from Settings. Postings are re-scored at startup, after every scan and
 when a scoring setting changes, in small batches in the background so the window stays responsive
 with tens of thousands of postings. To re-score from the command line (it uses your edited rules too):

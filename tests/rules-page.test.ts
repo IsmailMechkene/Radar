@@ -17,17 +17,24 @@ import {
 } from '../src/core/rules/store';
 import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import {
-  FACTORS,
+  addCountry,
+  canRemove,
+  countryList,
+  FIT_PARTS,
   LISTS,
+  removeCountry,
   rescoreSummary,
   roleGroupList,
   sameRules,
   scorePreview,
-  setGroupMatch,
-  setImportance,
+  setCountryAccess,
+  setGroupLevel,
   setStrictness,
+  setWhen,
   verdictReason,
+  whenProblem,
 } from '../src/renderer/src/lib/rules';
+import { FIT_MAX } from '../src/core/rules/engine';
 import { tempDb } from './helpers';
 
 const NOW = new Date('2026-10-16T08:00:00.000Z');
@@ -114,30 +121,53 @@ describe('stored rules', () => {
     expect(verdictReason(senior.result, 40)).toBe('Out: “Senior” in title');
     const ml = rows.find((r) => r.item.title === 'Machine Learning Intern')!;
     expect(verdictReason(ml.result, 40)).toBe(ml.result.breakdown.summary);
-    const harsher = scorePreview(items, setImportance(defaults, 'role', 'off'), profile, NOW);
+    const sales = rows.find((r) => r.item.title === 'Sales Intern')!;
+    expect(verdictReason(sales.result, 35)).toBe('Out: “Sales” role, not engineering');
+    const top = defaults.role.groups.findIndex((g) => g.level === 'top');
+    const harsher = scorePreview(items, setGroupLevel(defaults, top, 'some'), profile, NOW);
     expect(harsher.find((r) => r.item.title === 'Machine Learning Intern')!.delta).toBeLessThan(0);
   });
 });
 
 describe('rules page edits', () => {
-  it('four factors, each with an importance; edits copy on write and stay valid', () => {
-    expect(FACTORS.map((f) => f.id)).toEqual(['role', 'skills', 'internship', 'location']);
-    for (const f of FACTORS) {
-      const next = setImportance(defaults, f.id, 'off');
-      expect(next.factors[f.id].importance).toBe('off');
-      expect(defaults.factors[f.id].importance).not.toBe('off'); // copy on write
-      expect(() => parseRules(next)).not.toThrow();
-    }
-    const strongEng = setGroupMatch(defaults, 2, 'strong');
-    expect(strongEng.factors.role.groups[2]!.match).toBe('strong');
-    expect(defaults.factors.role.groups[2]!.match).toBe('partial');
+  it('the fit budget adds up to 100; role levels and countries copy on write', () => {
+    expect(FIT_PARTS.map((p) => p.id)).toEqual(Object.keys(FIT_MAX));
+    expect(Object.values(FIT_MAX).reduce((n, v) => n + v, 0)).toBe(100);
+    const eng = setGroupLevel(defaults, 2, 'good');
+    expect(eng.role.groups[2]!.level).toBe('good');
+    expect(defaults.role.groups[2]!.level).toBe('some'); // copy on write
+    const us = defaults.access.countries.findIndex((k) => k.name === 'United States');
+    expect(setCountryAccess(defaults, us, 'possible').access.countries[us]!.access).toBe(
+      'possible',
+    );
+    const added = addCountry(defaults, 'Japan');
+    expect(added.access.countries.at(-1)).toMatchObject({ name: 'Japan', terms: ['japan'] });
+    expect(() => parseRules(added)).not.toThrow();
+    expect(removeCountry(added, added.access.countries.length - 1)).toEqual(defaults);
+    expect(countryList(us).get(defaults)).toContain('seattle');
+  });
+
+  it('the window: edits, and what cannot be saved', () => {
+    expect(whenProblem(defaults.when)).toBeNull();
+    const later = setWhen(defaults, { from: '2028-02', to: '2028-07', maxMonths: 6 });
+    expect(parseRules(later).when).toEqual({
+      from: '2028-02',
+      to: '2028-07',
+      minMonths: 2,
+      maxMonths: 6,
+    });
+    expect(whenProblem({ ...defaults.when, from: '' })).toBe('Pick a month for both ends');
+    expect(whenProblem({ ...defaults.when, from: '2027-10' })).toMatch(/end after it starts/);
+    expect(whenProblem({ ...defaults.when, minMonths: 4 })).toMatch(/shortest/);
+    expect(() => parseRules({ ...defaults, when: { ...defaults.when, minMonths: 4 } })).toThrow();
   });
 
   it('every list reads and writes its own part of the rules', () => {
     expect(new Set(LISTS.map((l) => l.id)).size).toBe(LISTS.length);
-    for (const l of [...LISTS, roleGroupList(0)]) {
+    for (const l of [...LISTS, roleGroupList(0), countryList(0)]) {
       const items = l.get(defaults);
       expect(items.length).toBeGreaterThan(0);
+      expect(canRemove(items.slice(0, 1), l.min)).toBe(l.min === 0);
       const next = l.set(defaults, [...items, 'zz-new']);
       expect(l.get(next)).toContain('zz-new');
       expect(l.get(defaults)).not.toContain('zz-new'); // copy on write

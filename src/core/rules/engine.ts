@@ -1,10 +1,15 @@
-// Rules engine (SPEC section 6): plain, explainable rules; no LLM. Pure: pass rules, profile and
-// clock. Filter first (out, with a reason), then rank: four factors rated 0..1 and weighted by
-// importance, plus flat bonuses. Every point is a named signal, so the drawer shows why.
+// Rules engine (SPEC section 6), rules version 3: plain, explainable rules; no LLM. Pure: pass
+// rules, profile and clock. Three questions, answered separately:
+// 1. Can you apply? Gates (when, length, where you can work) and the out lists put a posting out
+//    with one reason; checks hold Apply at Maybe until you have looked.
+// 2. Do you want it? Fit out of 100: role 45, skills 25, company 10, perks 10, preference 10.
+// 3. Verdict: out -> Skip; fit >= Apply cut-off -> Apply (Maybe while a check holds it or the
+//    title names none of your roles); fit >= Maybe cut-off -> Maybe; else Skip.
 import { wordRegExp } from '../adapters/normalize';
 import type { OpportunityRow, ScoreBreakdown, ScoreSignal } from '../db/schemas';
-import type { Importance, Rules } from './schema';
+import type { Access, RoleLevel, Rules } from './schema';
 import { STRICTNESS } from './thresholds';
+import { monthIndex, monthLabel, periodFits, readLengths, readPeriods } from './when';
 
 export type ScoringInput = Pick<
   OpportunityRow,
@@ -65,23 +70,51 @@ export function originalSpan(text: string, folded: string, index: number, length
 interface Matcher {
   /** First match in `text` (original casing), or null. */
   find(text: string): string | null;
-  /** Every distinct term that occurs in `text`, in list order (original casing). */
+  /**
+   * Every distinct term that occurs in `text`, in list order (original casing). A match inside a
+   * longer one is not counted again ("Node" inside "Node.js").
+   */
   all(text: string): string[];
 }
 
+const NEVER: Matcher = { find: () => null, all: () => [] };
+
 function matcher(terms: readonly string[]): Matcher {
+  if (!terms.length) return NEVER;
   const folded = terms.map(fold);
   const any = wordRegExp(folded);
   const each = folded.map((t) => wordRegExp([t]));
-  const pick = (text: string, re: RegExp): string | null => {
-    const folded = fold(text);
-    const m = re.exec(folded);
-    return m ? originalSpan(text, folded, m.index, m[0].length) : null;
-  };
   return {
-    find: (text) => pick(text, any),
-    all: (text) => each.map((re) => pick(text, re)).filter((m): m is string => m !== null),
+    find: (text) => {
+      const f = fold(text);
+      const m = any.exec(f);
+      return m ? originalSpan(text, f, m.index, m[0].length) : null;
+    },
+    all: (text) => {
+      const f = fold(text);
+      const spans = each
+        .map((re) => re.exec(f))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map((m) => ({ at: m.index, end: m.index + m[0].length }));
+      return spans
+        .filter(
+          (s) =>
+            !spans.some(
+              (o) => o !== s && o.at <= s.at && o.end >= s.end && o.end - o.at > s.end - s.at,
+            ),
+        )
+        .map((s) => originalSpan(text, f, s.at, s.end - s.at));
+    },
   };
+}
+
+/** `^(?:terms)` on folded text: what a "remote …" phrase is limited to. */
+function anchored(terms: readonly string[]): RegExp | null {
+  if (!terms.length) return null;
+  const alts = [...new Set(terms.map(fold))]
+    .sort((a, b) => b.length - a.length)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s-]+'));
+  return new RegExp(`^(?:${alts.join('|')})(?![\\p{L}\\p{N}])`, 'u');
 }
 
 const LANGUAGES: Record<string, string[]> = {
@@ -130,51 +163,97 @@ function languageRequirement(text: string, spoken: readonly string[]): string | 
 const GPA_RE =
   /(?<![\p{L}])(?:c?gpa|grade point average)(?![\p{L}])[^.\n]{0,30}?\d(?:[.,]\d+)?\s*(?:\/|out of|on)\s*\d+(?:[.,]\d+)?|(?<![\p{L}])top \d{1,2}\s?%(?: of (?:the |your )?class)?/iu;
 
+/** "Remote (Europe)", "remote within the EU", "Remote - US", "work remotely from anywhere". */
+const REMOTE_PHRASE =
+  /(?<![\p{L}])remote(?:ly)?[ \t]*(?:[(\-–—,:/|][ \t]*)?(?:only[ \t]+)?(?:(?:within|across|in|from|based in|throughout)[ \t]+)?(?:the[ \t]+)?/gu;
+
+/** A title naming another job family is still yours when it also names engineering work. */
+const ENGINEERING_NOUNS = matcher([
+  'engineer',
+  'engineering',
+  'developer',
+  'scientist',
+  'researcher',
+  'programmer',
+  'ingenieur',
+  'developpeur',
+  'entwickler',
+]);
+
+/** Fit budget (out of 100). */
+export const FIT_MAX = { role: 45, skills: 25, company: 10, perks: 10, preference: 10 } as const;
+export const ROLE_POINTS: Record<RoleLevel, number> = { top: 45, good: 35, some: 20 };
+/** Your roles from Settings. */
+const YOUR_ROLE_LEVEL: RoleLevel = 'good';
+export const PERK_POINTS = { visa: 10, paid: 5 } as const;
+/** Coverage is counted out of at least this many tools, so one listed tool is not "100%". */
+const MIN_LISTED_TOOLS = 3;
+
 export interface CompiledRules {
   rules: Rules;
-  /** Strong groups first, so a title matching both counts as strong. */
-  role: { label: string; match: 'strong' | 'partial'; m: Matcher }[];
+  /** Highest level first, so a title matching two groups gets the better one. */
+  role: { label: string; level: RoleLevel; m: Matcher }[];
   skills: Matcher;
-  studentTerms: Matcher;
+  tech: Matcher;
   regions: Map<string, Matcher>;
   visa: Matcher;
+  paid: Matcher;
   watchlist: Set<string>;
   titleWords: Matcher;
   allowedInStudentTitles: Set<string>;
+  otherRoles: Matcher;
   lock: Matcher;
   ambiguous: Matcher;
   experience: Matcher;
   agreement: Matcher;
+  home: RegExp | null;
+  homeM: Matcher;
+  places: RegExp | null;
+  countries: { name: string; access: Access; note: string; m: Matcher }[];
+  /** Month indexes. */
+  when: { from: number; to: number; minMonths: number; maxMonths: number };
 }
 
 /** Builds the matchers once; reuse the result for every posting. */
 export function compileRules(rules: Rules): CompiledRules {
+  const homeTerms = new Set(rules.access.home.map(fold));
+  const placeTerms = [
+    ...Object.entries(rules.regions)
+      .filter(([name]) => fold(name) !== 'remote')
+      .flatMap(([, t]) => t),
+    ...rules.access.countries.flatMap((c) => c.terms),
+  ].filter((t) => !homeTerms.has(fold(t)));
   return {
     rules,
-    role: [...rules.factors.role.groups]
-      .sort((a, b) => (a.match === b.match ? 0 : a.match === 'strong' ? -1 : 1))
-      .map((g) => ({ label: g.label, match: g.match, m: matcher(g.terms) })),
-    skills: matcher(rules.factors.skills.terms),
-    studentTerms: matcher(rules.factors.internship.terms),
+    role: [...rules.role.groups]
+      .sort((a, b) => ROLE_POINTS[b.level] - ROLE_POINTS[a.level])
+      .map((g) => ({ label: g.label, level: g.level, m: matcher(g.terms) })),
+    skills: matcher(rules.skills.terms),
+    tech: matcher(rules.skills.tech),
     regions: new Map(Object.entries(rules.regions).map(([name, t]) => [fold(name), matcher(t)])),
-    visa: matcher(rules.bonuses.visa),
-    watchlist: new Set(rules.bonuses.watchlist.map(fold)),
+    visa: matcher(rules.perks.visa),
+    paid: matcher(rules.perks.paid),
+    watchlist: new Set(rules.watchlist.map(fold)),
     titleWords: matcher(rules.out.titleWords),
     allowedInStudentTitles: new Set(rules.out.allowedInStudentTitles.map(fold)),
+    otherRoles: matcher(rules.out.otherRoles),
     lock: matcher(rules.out.workAuth),
     ambiguous: matcher(rules.checks.workAuth),
     experience: matcher(rules.checks.experience),
     agreement: matcher(rules.checks.agreement),
+    home: anchored(rules.access.home),
+    homeM: matcher(rules.access.home),
+    places: anchored(placeTerms),
+    countries: rules.access.countries.map((c) => ({ ...c, m: matcher(c.terms) })),
+    when: {
+      from: monthIndex(rules.when.from),
+      to: monthIndex(rules.when.to),
+      minMonths: rules.when.minMonths,
+      maxMonths: rules.when.maxMonths,
+    },
   };
 }
 
-const TYPE_LABEL: Record<ScoringInput['opportunity_type'], string> = {
-  internship: 'Internship',
-  pfe: 'PFE',
-  program: 'Program',
-  junior: 'Junior role',
-  fulltime: 'Regular job',
-};
 const REMOTE_LABEL = {
   remote: 'remote',
   hybrid: 'hybrid',
@@ -189,28 +268,42 @@ const WORKPLACE_FIT: Record<ScoringProfile['remotePreference'], Record<string, n
   any: { remote: 1, hybrid: 1, onsite: 1, unknown: 1 },
 };
 
-/** How much each factor counts in the score. */
-export const IMPORTANCE_WEIGHT: Record<Importance, number> = { off: 0, low: 1, normal: 2, high: 3 };
-/** Flat points added on top of the factors. */
-export const BONUS_POINTS = { visa: 10, watchlist: 5 } as const;
-
-/** A partial match (Engineering title, junior role) counts a third of a strong one. */
-const PARTIAL = 1 / 3;
-
-export type Rating = 'strong' | 'partial' | 'none';
-export const ratingOf = (value: number): Rating =>
-  value >= 0.75 ? 'strong' : value >= 0.25 ? 'partial' : 'none';
-
 const quote = (s: string) => `“${s}”`;
+const months = (n: number) => (n === 1 ? '1 month' : `${n} months`);
+const span = (from: number, to: number) =>
+  from === to ? monthLabel(from) : `${monthLabel(from).split(' ')[0]}–${monthLabel(to)}`;
 
-interface Factor {
-  id: 'role' | 'internship' | 'skills' | 'location';
+type GateState = 'yes' | 'unclear' | 'no';
+interface Gate {
+  id: 'when' | 'length' | 'access';
   label: string;
-  /** 0..1 */
-  value: number;
+  state: GateState;
   detail: string;
-  /** Few words for the one-line summary when the factor counts. */
+  /** Few words for the summary line when the gate is a clear yes. */
+  short?: string;
+}
+interface Part {
+  id: keyof typeof FIT_MAX;
+  label: string;
+  points: number;
+  detail: string;
+  /** Few words for the summary line when the part gives points. */
   short: string | null;
+}
+
+/** First "remote …" limit in the text: open to you (home) or limited to somewhere else. */
+function remoteLimit(text: string, c: CompiledRules): { home: boolean; place: string } | null {
+  const f = fold(text);
+  let found: { home: boolean; place: string } | null = null;
+  for (const m of f.matchAll(REMOTE_PHRASE)) {
+    const at = m.index + m[0].length;
+    const rest = f.slice(at, at + 40);
+    const home = c.home?.exec(rest);
+    if (home) return { home: true, place: originalSpan(text, f, at, home[0].length) };
+    const place: RegExpExecArray | null | undefined = found ? null : c.places?.exec(rest);
+    if (place) found = { home: false, place: originalSpan(text, f, at, place[0].length) };
+  }
+  return found;
 }
 
 export function scoreOpportunity(
@@ -221,18 +314,22 @@ export function scoreOpportunity(
 ): ScoreResult {
   const r = c.rules;
   const title = o.title;
-  const text = `${o.title}\n${o.description ?? ''}`;
   const description = o.description ?? '';
+  const text = `${title}\n${description}`;
+  const foldedText = fold(text);
+  const quoteAt = (index: number, length: number) =>
+    quote(originalSpan(text, foldedText, index, length).trim());
   const studentType = r.out.studentTypes.includes(o.opportunity_type);
   const outs: string[] = [];
   const checks: string[] = [];
   const notes: string[] = [];
 
-  // --- Out: any one of these puts the posting out, with that reason ---
+  // --- Out lists ---
   const word = c.titleWords.find(title);
-  if (word && !(studentType && c.allowedInStudentTitles.has(fold(word)))) {
-    outs.push(`${quote(word)} in title`);
-  }
+  const managerWord = studentType && word && c.allowedInStudentTitles.has(fold(word)) ? word : null;
+  if (word && !managerWord) outs.push(`${quote(word)} in title`);
+  const other = c.otherRoles.find(title);
+  if (other && !ENGINEERING_NOUNS.find(title)) outs.push(`${quote(other)} role, not engineering`);
   if (profile.searchMode === 'internships' && !studentType) {
     outs.push('Not an internship (search mode: internships only)');
   }
@@ -259,12 +356,130 @@ export function scoreOpportunity(
     outs.push('Deadline passed');
   }
 
-  // --- Checks: Apply waits until you have checked ---
-  const amb = lock ? null : c.ambiguous.find(description);
-  if (amb) {
-    checks.push(`Work authorization: ${quote(amb)}`);
-    notes.push(`Work authorization: ${quote(amb)} may exclude you`);
+  // --- Gate: when ---
+  const w = c.when;
+  const window = span(w.from, w.to);
+  const periods = readPeriods(title, description, w.minMonths);
+  let whenGate: Gate;
+  const fitting = periods.find((p) => periodFits(p, w.from, w.to, w.minMonths));
+  if (!periods.length) {
+    whenGate = { id: 'when', label: 'When', state: 'unclear', detail: 'No dates stated' };
+  } else if (fitting?.yearOnly) {
+    whenGate = {
+      id: 'when',
+      label: 'When',
+      state: 'unclear',
+      detail: `${quoteAt(fitting.index, fitting.length)} in title, no months stated`,
+    };
+  } else if (fitting) {
+    const q = quoteAt(fitting.index, fitting.length);
+    whenGate = {
+      id: 'when',
+      label: 'When',
+      state: 'yes',
+      detail: `${q} (${span(fitting.from, fitting.to)}) fits ${window}`,
+      short: q.slice(1, -1),
+    };
+  } else {
+    const p = periods[0]!;
+    const detail = `${quoteAt(p.index, p.length)} (${span(p.from, p.to)}), you are free ${window}`;
+    whenGate = { id: 'when', label: 'When', state: 'no', detail };
+    outs.push(`When: ${detail}`);
   }
+
+  // --- Gate: length (a PFE is as long as your school says, so it is not checked) ---
+  let lengthGate: Gate;
+  const stay =
+    w.minMonths === w.maxMonths ? months(w.maxMonths) : `${w.minMonths}–${months(w.maxMonths)}`;
+  if (o.opportunity_type === 'pfe') {
+    lengthGate = {
+      id: 'length',
+      label: 'Length',
+      state: 'unclear',
+      detail: 'A PFE: length not checked',
+    };
+  } else {
+    const lengths = readLengths(title, description);
+    const ok = lengths.find((l) => l.min <= w.maxMonths);
+    if (!lengths.length) {
+      lengthGate = { id: 'length', label: 'Length', state: 'unclear', detail: 'No length stated' };
+    } else if (ok) {
+      lengthGate = {
+        id: 'length',
+        label: 'Length',
+        state: 'yes',
+        detail: `${quoteAt(ok.index, ok.length)}, you can stay ${stay}`,
+      };
+    } else {
+      const l = lengths[0]!;
+      const detail = `${quoteAt(l.index, l.length)}, you can stay up to ${months(w.maxMonths)}`;
+      lengthGate = { id: 'length', label: 'Length', state: 'no', detail };
+      outs.push(`Length: ${detail}`);
+    }
+  }
+
+  // --- Gate: can you work there ---
+  const visa = c.visa.find(description);
+  const amb = lock ? null : c.ambiguous.find(description);
+  let accessGate: Gate;
+  const gate = (state: GateState, detail: string): Gate => ({
+    id: 'access',
+    label: 'Work there',
+    state,
+    detail,
+  });
+  if (lock) {
+    accessGate = gate('no', `${quote(lock)}`);
+  } else if (o.remote_type === 'remote') {
+    const limit = remoteLimit(`${o.location ?? ''}\n${text}`, c);
+    if (limit && !limit.home && !visa) {
+      const detail = `Remote only from ${quote(limit.place)}, not where you live`;
+      accessGate = gate('no', detail);
+      outs.push(`Work there: ${detail}`);
+      notes.push(`Work there: remote only from ${quote(limit.place)}`);
+    } else if (amb) {
+      accessGate = gate('unclear', `${quote(amb)}`);
+      checks.push(`Work authorization: ${quote(amb)}`);
+      notes.push(`Work authorization: ${quote(amb)} may exclude you`);
+    } else if (limit?.home) {
+      accessGate = gate('yes', `Remote from ${quote(limit.place)}, open to you`);
+    } else if (visa) {
+      accessGate = gate('yes', `Remote, and visa help: ${quote(visa)}`);
+    } else {
+      accessGate = gate('unclear', 'Remote, no country limit stated');
+    }
+  } else {
+    const loc = o.location ?? '';
+    const atHome = c.homeM.find(loc);
+    const country = c.countries.find((k) => k.m.find(loc));
+    if (atHome && !country) {
+      accessGate = gate('yes', `${loc}: where you live`);
+    } else if (visa) {
+      accessGate = gate('yes', `Visa help: ${quote(visa)}`);
+    } else if (amb) {
+      accessGate = gate('unclear', `${quote(amb)}`);
+      checks.push(`Work authorization: ${quote(amb)}`);
+      notes.push(`Work authorization: ${quote(amb)} may exclude you`);
+    } else if (!country) {
+      accessGate = gate(
+        'unclear',
+        loc ? `${loc}: country not in your list` : 'Location not stated',
+      );
+    } else if (country.access === 'easy') {
+      accessGate = gate('yes', `${country.name}: ${country.note}`);
+    } else if (country.access === 'possible') {
+      accessGate = gate('unclear', `${country.name}: ${country.note}`);
+      notes.push(`Work there: ${country.name}. ${country.note}`);
+    } else {
+      accessGate = gate('unclear', `${country.name}: ${country.note}`);
+      checks.push(
+        `Work there: ${country.name}, ${country.note.charAt(0).toLowerCase()}${country.note.slice(1)}`,
+      );
+      notes.push(`Work there: ${country.name}. ${country.note}`);
+    }
+  }
+
+  // --- Checks: Apply waits until you have checked ---
   const foldedDescription = fold(description);
   const gpaMatch = GPA_RE.exec(foldedDescription);
   if (gpaMatch) {
@@ -293,38 +508,34 @@ export function scoreOpportunity(
     );
   }
 
-  // --- Factors: each rated 0..1, weighted by its importance ---
-  const factors: Factor[] = [];
-
-  let role: Factor = {
+  // --- Fit ---
+  let role: Part = {
     id: 'role',
     label: 'Role',
-    value: 0,
+    points: 0,
     detail: 'No role keyword in title',
     short: null,
   };
-  // A word allowed only in student titles ("Product Manager Intern") keeps it in, but not as your role.
-  const managerWord = studentType && word && c.allowedInStudentTitles.has(fold(word)) ? word : null;
   for (const g of c.role) {
     const hit = g.m.find(title);
-    if (hit) {
-      role = {
-        ...role,
-        value: g.match === 'strong' && !managerWord ? 1 : PARTIAL,
-        detail: managerWord
-          ? `${quote(hit)} in title, but a ${quote(managerWord)} role`
-          : `${quote(hit)} in title`,
-        short: g.label,
-      };
-      break;
-    }
+    if (!hit) continue;
+    const level: RoleLevel = managerWord ? 'some' : g.level;
+    role = {
+      ...role,
+      points: ROLE_POINTS[level],
+      detail: managerWord
+        ? `${quote(hit)} in title, but a ${quote(managerWord)} role`
+        : `${g.label}: ${quote(hit)} in title`,
+      short: g.label,
+    };
+    break;
   }
-  if (role.value < 1 && !managerWord) {
+  if (!managerWord && role.points < ROLE_POINTS[YOUR_ROLE_LEVEL]) {
     for (const mine of profile.rolesOfInterest) {
       if (matcher([mine]).find(title)) {
         role = {
           ...role,
-          value: 1,
+          points: ROLE_POINTS[YOUR_ROLE_LEVEL],
           detail: `Matches your role ${quote(mine)}`,
           short: 'your role',
         };
@@ -332,26 +543,47 @@ export function scoreOpportunity(
       }
     }
   }
-  factors.push(role);
 
-  const term = c.studentTerms.find(text);
-  const internshipValue = studentType ? 1 : o.opportunity_type === 'junior' || term ? PARTIAL : 0;
-  factors.push({
-    id: 'internship',
-    label: 'Internship',
-    value: internshipValue,
-    detail: [TYPE_LABEL[o.opportunity_type], term && quote(term)].filter(Boolean).join(' · '),
-    short: internshipValue ? TYPE_LABEL[o.opportunity_type].toLowerCase() : null,
-  });
-
-  const skills = [...new Map(c.skills.all(text).map((s) => [fold(s), s])).values()];
-  factors.push({
+  const distinct = (xs: string[]) => [...new Map(xs.map((s) => [fold(s), s])).values()];
+  const yours = distinct(c.skills.all(text));
+  const yourKeys = new Set(yours.map(fold));
+  const others = distinct(c.tech.all(text)).filter((t) => !yourKeys.has(fold(t)));
+  const listed = yours.length + others.length;
+  const skills: Part = {
     id: 'skills',
     label: 'Skills',
-    value: Math.min(1, skills.length / 3),
-    detail: skills.length ? skills.slice(0, 5).join(', ') : 'None of your skill keywords',
-    short: skills.length ? skills.slice(0, 2).join(' + ') : null,
-  });
+    points: Math.round((FIT_MAX.skills * yours.length) / Math.max(MIN_LISTED_TOOLS, listed)),
+    detail: !listed
+      ? 'No tools named'
+      : [
+          `${yours.length} of ${listed} tools named are yours${yours.length ? `: ${yours.slice(0, 5).join(', ')}` : ''}`,
+          others.length ? `not yours: ${others.slice(0, 3).join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+    short: yours.length ? `${yours.length}/${listed} tools` : null,
+  };
+
+  const watch = c.watchlist.has(fold(o.org.trim()));
+  const company: Part = {
+    id: 'company',
+    label: 'Company',
+    points: watch ? FIT_MAX.company : 0,
+    detail: watch ? 'On your watchlist' : 'Not on your watchlist',
+    short: watch ? 'watchlist' : null,
+  };
+
+  const paid = c.paid.find(description);
+  const perks: Part = {
+    id: 'perks',
+    label: 'Perks',
+    points: Math.min(FIT_MAX.perks, (visa ? PERK_POINTS.visa : 0) + (paid ? PERK_POINTS.paid : 0)),
+    detail:
+      [visa && `Visa help: ${quote(visa)}`, paid && `Pay: ${quote(paid)}`]
+        .filter(Boolean)
+        .join(' · ') || 'No visa help or pay mentioned',
+    short: visa ? 'visa help' : paid ? 'paid' : null,
+  };
 
   const loc = o.location ?? '';
   let region: string | null = null;
@@ -363,61 +595,50 @@ export function scoreOpportunity(
     }
   }
   const fit = WORKPLACE_FIT[profile.remotePreference][o.remote_type] ?? 0;
-  factors.push({
-    id: 'location',
-    label: 'Location',
-    value: (region ? 0.6 : 0) + 0.4 * fit,
+  const preference: Part = {
+    id: 'preference',
+    label: 'Preference',
+    points: Math.round(FIT_MAX.preference * ((region ? 0.6 : 0) + 0.4 * fit)),
     detail: [
       o.location ? `${o.location}${region ? ` (${region})` : ''}` : 'Location not stated',
       REMOTE_LABEL[o.remote_type],
     ].join(' · '),
     short: o.remote_type === 'remote' ? 'remote' : region,
-  });
+  };
 
-  const importance = (id: Factor['id']) => r.factors[id].importance;
-  const total = factors.reduce((n, f) => n + IMPORTANCE_WEIGHT[importance(f.id)], 0);
-  const signals: ScoreSignal[] = factors.map((f) => ({
-    id: f.id,
-    kind: 'factor',
-    label: f.label,
-    detail: f.detail,
-    importance: importance(f.id),
-    rating: ratingOf(f.value),
-    points: total ? Math.round((100 * IMPORTANCE_WEIGHT[importance(f.id)] * f.value) / total) : 0,
-  }));
-
-  // --- Bonuses (listed only when they apply) ---
-  const visa = c.visa.find(description);
-  if (visa) {
-    signals.push({
-      id: 'visa',
-      kind: 'bonus',
-      label: 'Visa friendly',
-      detail: quote(visa),
-      points: BONUS_POINTS.visa,
-    });
-  }
-  if (c.watchlist.has(fold(o.org.trim()))) {
-    signals.push({
-      id: 'watchlist',
-      kind: 'bonus',
-      label: 'Watchlist company',
-      detail: 'On your watchlist',
-      points: BONUS_POINTS.watchlist,
-    });
-  }
-  for (const detail of outs)
-    signals.push({ id: 'out', kind: 'out', label: 'Out', detail, points: 0 });
+  const parts = [role, skills, company, perks, preference];
+  const gates = [whenGate, lengthGate, accessGate];
+  const signals: ScoreSignal[] = [
+    ...gates.map((g) => ({
+      id: g.id,
+      kind: 'gate' as const,
+      label: g.label,
+      detail: g.detail,
+      state: g.state,
+      points: 0,
+    })),
+    ...parts.map((p) => ({
+      id: p.id,
+      kind: 'fit' as const,
+      label: p.label,
+      detail: p.detail,
+      points: p.points,
+      max: FIT_MAX[p.id],
+    })),
+    ...outs.map((detail) => ({ id: 'out', kind: 'out' as const, label: 'Out', detail, points: 0 })),
+  ];
+  const score = Math.min(
+    100,
+    parts.reduce((n, p) => n + p.points, 0),
+  );
+  const t = STRICTNESS[r.strictness];
+  // Apply needs a role you named; without one a high fit (skills, perks) waits at Maybe.
+  if (!role.points && score >= t.apply) checks.push('Role: the title names none of your roles');
   // A posting that is out needs no checking (its notes still say what was found).
   if (!outs.length)
     for (const detail of checks)
       signals.push({ id: 'check', kind: 'check', label: 'Check', detail, points: 0 });
 
-  const score = Math.min(
-    100,
-    signals.reduce((n, s) => n + s.points, 0),
-  );
-  const t = STRICTNESS[r.strictness];
   const verdict: ScoreResult['verdict'] = outs.length
     ? 'skip'
     : score >= t.apply
@@ -430,12 +651,11 @@ export function scoreOpportunity(
 
   // One line, most important first: why it is out, what to check, else what it has going for it.
   const strengths = [
-    ...factors
-      .map((f, i) => ({ f, points: signals[i]!.points }))
-      .filter(({ f, points }) => f.short && points > 0 && ratingOf(f.value) !== 'none')
+    ...parts
+      .filter((p) => p.short && p.points > 0)
       .sort((a, b) => b.points - a.points)
-      .map(({ f }) => f.short!),
-    ...(visa ? ['visa friendly'] : []),
+      .map((p) => p.short!),
+    ...(whenGate.short ? [whenGate.short] : []),
   ];
   const summary = outs.length
     ? `Out: ${outs[0]}`
@@ -446,7 +666,7 @@ export function scoreOpportunity(
   return {
     score,
     verdict,
-    breakdown: { version: 2, summary, signals },
+    breakdown: { version: 3, summary, signals },
     eligibilityNotes: notes.length ? notes.join('\n') : null,
   };
 }

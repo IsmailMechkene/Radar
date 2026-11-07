@@ -1,9 +1,9 @@
-// Verdict thresholds (SPEC section 6), chosen on the Rules page by one Strictness switch.
+// Fit cut-offs (SPEC section 6), chosen on the Rules page by one Strictness switch. A posting
+// that passed every gate is Apply from `apply`, Maybe from `maybe`, else Skip.
 import type { Strictness } from './schema';
 
 export const STRICTNESS: Record<Strictness, { apply: number; maybe: number }> = {
-  relaxed: { apply: 55, maybe: 30 },
-  /** score >= 65 -> apply; 40..64 -> maybe; below -> skip. A check caps apply at maybe. */
-  normal: { apply: 65, maybe: 40 },
-  strict: { apply: 75, maybe: 50 },
+  relaxed: { apply: 50, maybe: 30 },
+  normal: { apply: 60, maybe: 35 },
+  strict: { apply: 70, maybe: 45 },
 };

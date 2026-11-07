@@ -1,24 +1,19 @@
-// Rules page: which parts of the rules are editable and how. Pure; the engine scores the preview.
+// Rules page (rules version 3): which parts of the rules are editable and how. Pure; the engine
+// scores the preview.
 import {
   compileRules,
+  FIT_MAX,
+  PERK_POINTS,
+  ROLE_POINTS,
   scoreOpportunity,
   type ScoreResult,
   type ScoringProfile,
 } from '../../../core/rules/engine';
-import type { Importance, Rules, Strictness } from '../../../core/rules/schema';
+import type { Access, RoleLevel, Rules, Strictness } from '../../../core/rules/schema';
 import type { PreviewItem } from '../../../core/rules/store';
 
 /** Copy-on-write helpers keep the draft immutable (React state). */
 const clone = (r: Rules): Rules => structuredClone(r);
-
-export type FactorId = keyof Rules['factors'];
-
-export const IMPORTANCE_SEGMENTS: readonly { value: Importance; label: string }[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'low', label: 'Low' },
-  { value: 'normal', label: 'Normal' },
-  { value: 'high', label: 'High' },
-];
 
 export const STRICTNESS_SEGMENTS: readonly { value: Strictness; label: string }[] = [
   { value: 'relaxed', label: 'Relaxed' },
@@ -26,53 +21,106 @@ export const STRICTNESS_SEGMENTS: readonly { value: Strictness; label: string }[
   { value: 'strict', label: 'Strict' },
 ];
 
-export interface FactorDef {
-  id: FactorId;
+export const LEVEL_SEGMENTS: readonly { value: RoleLevel; label: string }[] = [
+  { value: 'top', label: `Top ${ROLE_POINTS.top}` },
+  { value: 'good', label: `Good ${ROLE_POINTS.good}` },
+  { value: 'some', label: `Some ${ROLE_POINTS.some}` },
+];
+
+export const ACCESS_SEGMENTS: readonly { value: Access; label: string }[] = [
+  { value: 'easy', label: 'Easy' },
+  { value: 'possible', label: 'Visa needed' },
+  { value: 'hard', label: 'Hard' },
+];
+
+export const ACCESS_HELP: Record<Access, string> = {
+  easy: 'Passes',
+  possible: 'Passes, with a visa note',
+  hard: 'Apply waits until you have checked',
+};
+
+/** The fit budget, in the order the drawer shows it. */
+export const FIT_PARTS: readonly {
+  id: keyof typeof FIT_MAX;
   label: string;
   description: string;
-  /** The keyword list rated by this factor (role has its groups instead). */
-  list?: string;
-}
-
-export const FACTORS: FactorDef[] = [
+}[] = [
   {
     id: 'role',
     label: 'Role',
-    description: 'What the title says. Your roles from Settings always count as strong.',
+    description: 'The best role group the title matches. Your roles from Settings count as Good.',
   },
   {
     id: 'skills',
     label: 'Skills',
-    description: 'Your skill keywords in the posting. Three or more is strong.',
-    list: 'skills',
+    description: 'Share of the tools the posting names that are yours (out of at least 3)',
+  },
+  { id: 'company', label: 'Company', description: 'On your watchlist' },
+  {
+    id: 'perks',
+    label: 'Perks',
+    description: `Visa or relocation help +${PERK_POINTS.visa}, pay or housing +${PERK_POINTS.paid}`,
   },
   {
-    id: 'internship',
-    label: 'Internship',
-    description: 'Internship, PFE or program is strong; a junior role or a student word partial.',
-    list: 'internship',
-  },
-  {
-    id: 'location',
-    label: 'Location',
-    description: 'In a target region from Settings, and the workplace you prefer.',
+    id: 'preference',
+    label: 'Preference',
+    description: 'A target region from Settings (60%) and the workplace you prefer (40%)',
   },
 ];
-
-export function setImportance(r: Rules, id: FactorId, v: Importance): Rules {
-  const next = clone(r);
-  next.factors[id].importance = v;
-  return next;
-}
 
 export function setStrictness(r: Rules, v: Strictness): Rules {
   return { ...clone(r), strictness: v };
 }
 
-/** A role group counts as a strong or a partial role match. */
-export function setGroupMatch(r: Rules, index: number, match: 'strong' | 'partial'): Rules {
+export function setGroupLevel(r: Rules, index: number, level: RoleLevel): Rules {
   const next = clone(r);
-  next.factors.role.groups[index]!.match = match;
+  next.role.groups[index]!.level = level;
+  return next;
+}
+
+export function setWhen(r: Rules, patch: Partial<Rules['when']>): Rules {
+  const next = clone(r);
+  next.when = { ...next.when, ...patch };
+  return next;
+}
+
+/** Why the window cannot be saved, or null. Mirrors the schema's checks. */
+export function whenProblem(w: Rules['when']): string | null {
+  const ym = /^20\d\d-(0[1-9]|1[0-2])$/;
+  if (!ym.test(w.from) || !ym.test(w.to)) return 'Pick a month for both ends';
+  if (w.from > w.to) return 'The window must end after it starts';
+  if (!(w.minMonths >= 0.5 && w.maxMonths <= 24)) return 'Lengths go from 0.5 to 24 months';
+  if (w.minMonths > w.maxMonths) return 'The shortest length must be under the longest';
+  return null;
+}
+
+export function setCountryAccess(r: Rules, index: number, access: Access): Rules {
+  const next = clone(r);
+  next.access.countries[index]!.access = access;
+  return next;
+}
+
+export function setCountryNote(r: Rules, index: number, note: string): Rules {
+  const next = clone(r);
+  next.access.countries[index]!.note = note;
+  return next;
+}
+
+/** A new country starts as "Visa needed" with its name as the only location keyword. */
+export function addCountry(r: Rules, name: string): Rules {
+  const next = clone(r);
+  next.access.countries.push({
+    name,
+    access: 'possible',
+    note: 'You need a visa or work permit for this internship; check the employer helps',
+    terms: [name.toLowerCase()],
+  });
+  return next;
+}
+
+export function removeCountry(r: Rules, index: number): Rules {
+  const next = clone(r);
+  next.access.countries.splice(index, 1);
   return next;
 }
 
@@ -82,16 +130,19 @@ export interface ListDef {
   description: string;
   noun: string;
   tone: 'default' | 'danger';
+  /** The rules schema needs at least this many items. */
+  min: 0 | 1;
   get: (r: Rules) => string[];
   set: (r: Rules, items: string[]) => Rules;
 }
 
 function list(
-  def: Omit<ListDef, 'get' | 'set'>,
+  def: Omit<ListDef, 'get' | 'set' | 'min'> & { min?: 0 | 1 },
   get: (r: Rules) => string[],
   put: (r: Rules, items: string[]) => void,
 ): ListDef {
   return {
+    min: 1,
     ...def,
     get,
     set: (r, items) => {
@@ -105,9 +156,19 @@ function list(
 export function roleGroupList(index: number): ListDef {
   return list(
     { id: `role-${index}`, title: '', description: '', noun: 'keyword', tone: 'default' },
-    (r) => r.factors.role.groups[index]?.terms ?? [],
+    (r) => r.role.groups[index]?.terms ?? [],
     (r, items) => {
-      r.factors.role.groups[index]!.terms = items;
+      r.role.groups[index]!.terms = items;
+    },
+  );
+}
+
+export function countryList(index: number): ListDef {
+  return list(
+    { id: `country-${index}`, title: '', description: '', noun: 'place', tone: 'default' },
+    (r) => r.access.countries[index]?.terms ?? [],
+    (r, items) => {
+      r.access.countries[index]!.terms = items;
     },
   );
 }
@@ -130,13 +191,28 @@ export const LISTS: ListDef[] = [
     {
       id: 'allowedInStudentTitles',
       title: 'Allowed in intern titles',
-      description: 'Keep “Product Manager Intern” in, as a partial role match',
+      description: 'Keep “Product Manager Intern” in, as a Some role',
       noun: 'word',
       tone: 'default',
+      min: 0,
     },
     (r) => r.out.allowedInStudentTitles,
     (r, items) => {
       r.out.allowedInStudentTitles = items;
+    },
+  ),
+  list(
+    {
+      id: 'otherRoles',
+      title: 'Not your kind of role',
+      description: '“AI Sales Intern” is out, unless the title also says engineer, developer…',
+      noun: 'word',
+      tone: 'danger',
+      min: 0,
+    },
+    (r) => r.out.otherRoles,
+    (r, items) => {
+      r.out.otherRoles = items;
     },
   ),
   list(
@@ -166,43 +242,83 @@ export const LISTS: ListDef[] = [
     },
   ),
   list(
-    { id: 'skills', title: 'Skills', description: '', noun: 'keyword', tone: 'default' },
-    (r) => r.factors.skills.terms,
-    (r, items) => {
-      r.factors.skills.terms = items;
+    {
+      id: 'home',
+      title: 'Where you live',
+      description: 'Remote roles limited to one of these are open to you (“Remote, EMEA”)',
+      noun: 'place',
+      tone: 'default',
     },
-  ),
-  list(
-    { id: 'internship', title: 'Student words', description: '', noun: 'keyword', tone: 'default' },
-    (r) => r.factors.internship.terms,
+    (r) => r.access.home,
     (r, items) => {
-      r.factors.internship.terms = items;
+      r.access.home = items;
     },
   ),
   list(
     {
-      id: 'visa',
-      title: 'Visa friendly',
-      description: 'Sponsorship or relocation mentioned',
-      noun: 'phrase',
+      id: 'skills',
+      title: 'Your skills',
+      description: 'Points for the share of the tools a posting names that are yours',
+      noun: 'skill',
       tone: 'default',
     },
-    (r) => r.bonuses.visa,
+    (r) => r.skills.terms,
     (r, items) => {
-      r.bonuses.visa = items;
+      r.skills.terms = items;
+    },
+  ),
+  list(
+    {
+      id: 'tech',
+      title: 'Other tools',
+      description: 'Tools you do not have, so a posting asking for them counts against coverage',
+      noun: 'tool',
+      tone: 'default',
+      min: 0,
+    },
+    (r) => r.skills.tech,
+    (r, items) => {
+      r.skills.tech = items;
     },
   ),
   list(
     {
       id: 'watchlist',
-      title: 'Watchlist company',
-      description: 'A company you follow',
+      title: 'Watchlist',
+      description: 'Companies you follow',
       noun: 'company',
       tone: 'default',
     },
-    (r) => r.bonuses.watchlist,
+    (r) => r.watchlist,
     (r, items) => {
-      r.bonuses.watchlist = items;
+      r.watchlist = items;
+    },
+  ),
+  list(
+    {
+      id: 'visa',
+      title: 'Visa help',
+      description: 'Sponsorship or relocation mentioned; also opens “Work there” on site',
+      noun: 'phrase',
+      tone: 'default',
+    },
+    (r) => r.perks.visa,
+    (r, items) => {
+      r.perks.visa = items;
+    },
+  ),
+  list(
+    {
+      id: 'paid',
+      title: 'Pay',
+      description: 'Paid, stipend, housing',
+      noun: 'phrase',
+      tone: 'default',
+      min: 0,
+    },
+    (r) => r.perks.paid,
+    (r, items) => {
+      r.perks.paid = items;
     },
   ),
   list(
@@ -248,8 +364,8 @@ export const LISTS: ListDef[] = [
 
 export const listById = (id: string) => LISTS.find((l) => l.id === id);
 
-/** Lists cannot be emptied (the rules schema needs at least one term). */
-export const canRemove = (items: readonly string[]) => items.length > 1;
+/** A list keeps at least `min` items (the rules schema refuses fewer). */
+export const canRemove = (items: readonly string[], min: 0 | 1 = 1) => items.length > min;
 
 export function sameRules(a: Rules, b: Rules): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -286,12 +402,12 @@ export function scorePreview(
 
 /**
  * One line under a preview row: why it got its verdict. The summary already leads with why a
- * posting is out or what to check; a low score says so; a check under Apply is named too.
+ * posting is out or what to check; a low fit says so; a check under Apply is named too.
  */
 export function verdictReason(result: ScoreResult, maybeFrom: number): string {
   const { summary, signals } = result.breakdown;
   if (summary.startsWith('Out: ') || summary.startsWith('Check first: ')) return summary;
-  if (result.verdict === 'skip') return `Under Maybe (${maybeFrom}) · ${summary}`;
+  if (result.verdict === 'skip') return `Fit under Maybe (${maybeFrom}) · ${summary}`;
   const check = signals.find((s) => s.kind === 'check');
   return check ? `${summary} · check ${check.detail}` : summary;
 }
