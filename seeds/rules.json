@@ -159,6 +159,22 @@
         ]
       },
       {
+        "label": "DevOps/Cloud title",
+        "level": "top",
+        "terms": [
+          "devops",
+          "devsecops",
+          "cloud",
+          "cloud engineer",
+          "cloud engineering",
+          "site reliability",
+          "sre",
+          "infrastructure",
+          "infra",
+          "platform engineering"
+        ]
+      },
+      {
         "label": "Software title",
         "level": "good",
         "terms": [
@@ -185,8 +201,6 @@
           "data engineering",
           "frontend",
           "front-end",
-          "devops",
-          "cloud",
           "developer",
           "engineer",
           "engineering",
@@ -218,7 +232,16 @@
       "docker",
       "kubernetes",
       "transformers",
-      "hugging face"
+      "hugging face",
+      "aws",
+      "terraform",
+      "ansible",
+      "ci/cd",
+      "github actions",
+      "gitlab ci",
+      "jenkins",
+      "linux",
+      "bash"
     ],
     "tech": [
       "java",
@@ -245,10 +268,8 @@
       "django",
       "flask",
       "graphql",
-      "aws",
       "gcp",
       "azure",
-      "terraform",
       "kafka",
       "spark",
       "airflow",

@@ -160,7 +160,7 @@
     },
     {
       "id": "devops-intern-warsaw",
-      "expected": "maybe",
+      "expected": "apply",
       "title": "DevOps Intern",
       "org": "Acme Cloud",
       "location": "Warsaw, Poland",
@@ -609,6 +609,54 @@
       "location": "Paris",
       "remote_type": "onsite",
       "description": "La société a été créée en 2019. Python, SQL et PyTorch au quotidien."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "cloud-engineer-intern-aws",
+      "expected": "apply",
+      "title": "Cloud Engineer Intern",
+      "org": "Acme Hosting",
+      "location": "Amsterdam, Netherlands",
+      "remote_type": "hybrid",
+      "description": "Automate AWS infrastructure with Terraform and GitHub Actions; containers with Docker. Summer 2027, 10 weeks."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "sre-intern-paris",
+      "expected": "apply",
+      "title": "Site Reliability Engineering Intern",
+      "org": "Acme Streaming",
+      "location": "Paris",
+      "remote_type": "onsite",
+      "description": "On-call tooling in Python, Linux and Kubernetes; CI/CD with Jenkins."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "infra-intern-gcp-only",
+      "expected": "maybe",
+      "title": "Infrastructure Intern",
+      "org": "Acme Maps EU",
+      "location": "Berlin, Germany",
+      "remote_type": "hybrid",
+      "description": "Operate GCP, Azure, Kafka and Spark clusters; some Go."
+    },
+    {
+      "posted_days_ago": 3,
+      "language": "en",
+      "opportunity_type": "internship",
+      "id": "cloud-sales-intern",
+      "expected": "skip",
+      "title": "Cloud Sales Intern",
+      "org": "Acme Cloud",
+      "location": "London, UK",
+      "remote_type": "onsite",
+      "description": "Sell our AWS consulting services. Summer 2027."
     }
   ]
 }

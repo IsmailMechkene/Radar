@@ -124,7 +124,7 @@ All lists live in `seeds/rules.json` (version 3) and are editable in the UI. Thr
 
 | Part | Points |
 |---|---|
-| Role: the best title group matched, Top 45 (AI/ML), Good 35 (software, and the user's roles from Settings), Some 20 (other engineering, or a manager word in an intern title) | 45 |
+| Role: the best title group matched, Top 45 (AI/ML, DevOps and cloud), Good 35 (software, and the user's roles from Settings), Some 20 (other engineering, or a manager word in an intern title) | 45 |
 | Skills: coverage, the user's skills found ÷ max(3, all tools named), with a list of other tools so missing ones count | 25 |
 | Company on the watchlist | 10 |
 | Perks: visa or relocation help +10, pay/stipend/housing +5 (capped) | 10 |

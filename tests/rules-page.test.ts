@@ -133,9 +133,10 @@ describe('rules page edits', () => {
   it('the fit budget adds up to 100; role levels and countries copy on write', () => {
     expect(FIT_PARTS.map((p) => p.id)).toEqual(Object.keys(FIT_MAX));
     expect(Object.values(FIT_MAX).reduce((n, v) => n + v, 0)).toBe(100);
-    const eng = setGroupLevel(defaults, 2, 'good');
-    expect(eng.role.groups[2]!.level).toBe('good');
-    expect(defaults.role.groups[2]!.level).toBe('some'); // copy on write
+    const i = defaults.role.groups.findIndex((g) => g.label === 'Engineering title');
+    const eng = setGroupLevel(defaults, i, 'good');
+    expect(eng.role.groups[i]!.level).toBe('good');
+    expect(defaults.role.groups[i]!.level).toBe('some'); // copy on write
     const us = defaults.access.countries.findIndex((k) => k.name === 'United States');
     expect(setCountryAccess(defaults, us, 'possible').access.countries[us]!.access).toBe(
       'possible',

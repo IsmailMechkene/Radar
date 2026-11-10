@@ -5,7 +5,7 @@ import { migrate } from '../src/core/db/migrate';
 import { getOpportunityDetail, upsertOpportunity } from '../src/core/db/opportunities';
 import { insertSource } from '../src/core/db/sources';
 import { loadSampleData } from '../src/core/dev/sample';
-import { DEFAULT_WHEN } from '../src/core/rules/defaults';
+import { DEFAULT_TECH, DEFAULT_WHEN } from '../src/core/rules/defaults';
 import {
   compileRules,
   FIT_MAX,
@@ -85,7 +85,8 @@ describe('rules file', () => {
     expect(fromV2.when).toEqual(rules.when);
     expect(fromV2.access).toEqual(rules.access);
     expect(fromV2.out.otherRoles).toEqual(rules.out.otherRoles);
-    expect(fromV2.skills.tech).toEqual(rules.skills.tech);
+    // The seed's other-tools list is personal (tools you know moved to your skills).
+    expect(fromV2.skills.tech).toEqual(DEFAULT_TECH);
     // The last version 1 seed converts to exactly the last version 2 seed, then on.
     expect(parseRules(read('fixtures/rules/rules-v1.json'))).toEqual(fromV2);
   });
@@ -235,9 +236,9 @@ describe('scoring details', () => {
     });
     const skills = kinds(r, 'fit').find((s) => s.id === 'skills')!;
     expect(skills.detail).toBe(
-      '2 of 6 tools named are yours: Node.js, React · not yours: Java, Kotlin, AWS',
+      '3 of 6 tools named are yours: Node.js, React, AWS · not yours: Java, Kotlin, Kafka',
     );
-    expect(skills.points).toBe(8);
+    expect(skills.points).toBe(13);
   });
 
   it('out reasons lead the summary; out postings keep a score for sorting', () => {
@@ -276,8 +277,6 @@ describe('scoring details', () => {
   });
 
   it('strictness moves where Apply starts', () => {
-    const devops = input(byId('devops-intern-warsaw'));
-    expect(score(devops).verdict).toBe('maybe');
     const relaxed = compileRules({ ...rules, strictness: 'relaxed' });
     expect(score(input(byId('data-engineer-intern-tunis')), profile, relaxed).verdict).toBe(
       'apply',
@@ -286,6 +285,22 @@ describe('scoring details', () => {
     const frontend = input(byId('frontend-intern-paris'));
     expect(score(frontend).verdict).toBe('maybe');
     expect(score(frontend, profile, strict).verdict).toBe('skip');
+  });
+
+  it('DevOps and cloud titles are Top roles; cloud tools you know count as yours', () => {
+    const cloud = score(input(byId('cloud-engineer-intern-aws')));
+    expect(
+      kinds(cloud, 'fit')
+        .slice(0, 2)
+        .map((s) => [s.id, s.points]),
+    ).toEqual([
+      ['role', 45],
+      ['skills', 25],
+    ]);
+    expect(cloud.breakdown.summary).toMatch(/^DevOps\/Cloud title, 4\/4 tools/);
+    // GCP and Azure are not yours: they lower coverage instead.
+    const gcp = kinds(score(input(byId('infra-intern-gcp-only'))), 'fit')[1]!;
+    expect(gcp.detail).toMatch(/^0 of \d+ tools named are yours/);
   });
 
   it('search mode "all" keeps regular jobs; "internships" puts them out', () => {
