@@ -19,6 +19,7 @@ import type { AdapterSource } from '../adapters/types';
 import { insertSource } from '../db/sources';
 import { sourceRowSchema, type SourceRow } from '../db/schemas';
 import type { HttpClient } from '../http/client';
+import type { SourceKeys } from '../settings/schema';
 import { BROKEN_AFTER_EMPTY_RUNS } from '../nav';
 import { normalizePageText } from '../watch/pages';
 import { PAGE_KIND } from './seeds';
@@ -241,6 +242,7 @@ export async function testFetch(
   source: AdapterSource,
   http: HttpClient,
   clock: () => number = () => Date.now(),
+  keys?: SourceKeys,
 ): Promise<TestResult> {
   const start = clock();
   const ms = () => Math.max(0, clock() - start);
@@ -259,7 +261,7 @@ export async function testFetch(
     }
     const adapter = ADAPTERS[source.kind];
     if (!adapter) throw new Error(`No adapter for "${source.kind}" yet`);
-    const r = await adapter.fetchItems(source, { http });
+    const r = await adapter.fetchItems(source, { http, keys });
     return {
       ok: true,
       ms: ms(),

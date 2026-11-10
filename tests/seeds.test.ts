@@ -16,7 +16,15 @@ describe('seeds/sources.json', () => {
     const active = sources.filter((s) => s.status === 'active');
     expect(active.length).toBeGreaterThan(80);
     expect(new Set(active.map((s) => s.kind))).toEqual(
-      new Set(['ashby', 'arbeitnow', 'greenhouse', 'lever', 'recruitee']),
+      new Set([
+        'adzuna',
+        'arbeitnow',
+        'ashby',
+        'france_travail',
+        'greenhouse',
+        'lever',
+        'recruitee',
+      ]),
     );
     for (const s of active) {
       expect(s.url, s.name).toMatch(/^https:\/\//);

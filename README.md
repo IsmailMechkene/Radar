@@ -123,20 +123,49 @@ npm run scan:dry -- --source "Arbeitnow internships" --json --limit 5
 Requests identify Radar in the User-Agent, respect robots.txt, and wait at least one second between
 calls to the same host.
 
-None of the current sources needs an API key. Sources that do (Adzuna, later) will read their free
-key from environment variables (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`); keys are never stored in the
-repository.
+### Job search APIs (your own free keys)
+
+Two sources search by keyword instead of reading one company's board, and each needs a free key of
+your own, entered in **Settings → Job search APIs**. Until a key is set its source is simply not
+scanned (it is not counted as broken).
+
+- **Adzuna** ("stage machine learning" in France, "praktikum" in Germany, …): create an account at
+  <https://developer.adzuna.com>, copy the Application ID and Application Key. The free quota is 25
+  calls a minute, 250 a day, 1000 a week and 2500 a month; Radar makes one call per search (16 in
+  the seed) at most once a day. Descriptions are short snippets, so skills are scored on little
+  text. Adzuna asks to be credited: each posting opens on adzuna.
+- **France Travail** (stage offers in France): create an application at <https://francetravail.io>,
+  subscribe it to **Offres d'emploi v2**, copy the client ID and secret. Read at most twice a day.
+  Internships are a small part of what it lists.
+
+The searches themselves are in [seeds/sources.json](seeds/sources.json) (`searches`). Both API hosts
+publish a robots.txt that disallows crawlers. A call made with your own key under the provider's
+terms is not crawling, so these two adapters (and only keyed adapters) do not consult it; the rate
+limits, backoff and timeouts still apply. Keys stay on this computer: they are stored in the
+encrypted database, never synced, never exported, and masked in every error message and log line.
+
+For a dry run, which opens no database, pass the key in the environment:
+
+```sh
+ADZUNA_APP_ID=... ADZUNA_APP_KEY=... npm run scan:dry -- --source "Adzuna internship searches"
+FRANCE_TRAVAIL_CLIENT_ID=... FRANCE_TRAVAIL_CLIENT_SECRET=... npm run scan:dry -- --source "France Travail stage searches"
+```
+
+Neither adapter could be checked against the live API when it was written (no key at hand): the
+fixtures are hand-written from the documented response shapes. Run the dry runs above once with
+your keys before relying on them.
 
 ## Scoring
 
 Every posting answers two questions, separately. **Can you apply?** Gates check when you are
 free and how long you can stay ("Summer 2027", "6 months"), and whether you can work there (a
 table of countries, remote roles limited to where you do not live, "US persons only"); a posting
-that fails one is **Skip** with that reason. **How well does it fit?** A score out of 100: role 45,
+that fails one is **Skip** with that reason, except that an internship is never skipped for its
+dates or length: it waits at **Maybe** with "Check first". **How well does it fit?** A score out of 100: role 45,
 skills 25 (the share of the tools it names that are yours), watchlist company 10, visa help or pay
 10, preferred region and workplace 10. Then **Apply** from 60, **Maybe** from 35, else **Skip**
 (Strictness moves these); something to check first (unclear work authorization, a hard country,
-a GPA asked) holds Apply at Maybe. The detail drawer shows each gate and each part's points.
+a place the country table does not know, a GPA asked) holds Apply at Maybe. The detail drawer shows each gate and each part's points.
 Your window, the country table, keyword lists and Strictness can be edited on the **Rules** page,
 which re-scores a live preview of your own postings as you edit and re-scores everything when you
 save; **Reset to defaults** goes back to [seeds/rules.json](seeds/rules.json); your role, region
@@ -265,7 +294,8 @@ folder (UTF-8, opens in Excel; cells that would run as spreadsheet formulas are 
 
 - Nothing leaves your machine except requests to the sources you scan. Every request goes through
   one client that sends a Radar User-Agent, checks robots.txt on each redirect hop, waits a second
-  between requests to the same host and stops reading a response after 10 MB.
+  between requests to the same host and stops reading a response after 10 MB. The one exception to
+  robots.txt is a job search API called with your own key (see Job search APIs above).
 - The window is sandboxed with context isolation and a strict Content Security Policy; it cannot
   navigate away, open other windows or request permissions (camera, location, notifications from
   web content), and the main process only answers requests from Radar's own page.

@@ -9,6 +9,7 @@ import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { getAdapter } from './core/adapters/registry';
 import type { AdapterResult, RawItem } from './core/adapters/types';
+import type { SourceKeys } from './core/settings/schema';
 import { migrate } from './core/db/migrate';
 import { applyKey, openDatabase, resolveDbPath } from './core/db/open';
 import { prepareEncryptedDatabase } from './core/vault/encrypt';
@@ -53,6 +54,9 @@ const USAGE = `Usage:
   --source   a source name from seeds/sources.json (repeatable without --dry)
   --json     with --dry: print normalized items as JSON (without the raw payload)
   --limit    with --dry: print at most n items (default 50; all are still fetched and counted)
+
+A dry run of a keyed source reads its key from the environment: ADZUNA_APP_ID and
+ADZUNA_APP_KEY, or FRANCE_TRAVAIL_CLIENT_ID and FRANCE_TRAVAIL_CLIENT_SECRET.
   --recovery-key  ask for the recovery key instead of the password
 
 The database is encrypted. Commands that read it ask for your password, or take it from the
@@ -96,6 +100,17 @@ export function parseArgs(argv: readonly string[]): Args {
     throw new Error('--limit must be a whole number');
   }
   return args;
+}
+
+/** Dry runs open no database: API keys come from the environment. */
+function envSourceKeys(env: NodeJS.ProcessEnv): SourceKeys {
+  return {
+    adzuna: { appId: env['ADZUNA_APP_ID'] ?? '', appKey: env['ADZUNA_APP_KEY'] ?? '' },
+    franceTravail: {
+      clientId: env['FRANCE_TRAVAIL_CLIENT_ID'] ?? '',
+      clientSecret: env['FRANCE_TRAVAIL_CLIENT_SECRET'] ?? '',
+    },
+  };
 }
 
 function loadSeeds(): SeedSource[] {
@@ -149,7 +164,7 @@ async function scanDry(args: Args): Promise<number> {
   console.error(`Dry run: ${source.name} (${source.kind}). Nothing is saved.`);
   let result: AdapterResult;
   try {
-    result = await adapter.fetchItems(source, { http });
+    result = await adapter.fetchItems(source, { http, keys: envSourceKeys(process.env) });
   } catch (err) {
     const kind =
       err instanceof RobotsDisallowedError

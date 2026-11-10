@@ -335,7 +335,10 @@ describe('IPC handlers', () => {
     const before = (await invoke(IPC_CHANNELS.scanStatus)) as ScanStatus;
     expect(before).toMatchObject({
       running: false,
-      sourceCount: parsed.filter((s) => s.status === 'active').length,
+      // Keyed API sources wait for the user's key.
+      sourceCount: parsed.filter(
+        (s) => s.status === 'active' && s.kind !== 'adzuna' && s.kind !== 'france_travail',
+      ).length,
       lastRun: null,
       lastSuccessAt: null,
     });

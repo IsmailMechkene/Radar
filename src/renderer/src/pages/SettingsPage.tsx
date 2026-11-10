@@ -7,17 +7,19 @@ import {
   Globe,
   GraduationCap,
   House,
+  KeyRound,
   MapPin,
   Moon,
   Power,
   Radar,
   RefreshCw,
+  Search,
   Sparkles,
   SunMoon,
   Terminal,
 } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import type { Settings } from '../../../core/settings/schema';
+import { hasSourceKey, type Settings } from '../../../core/settings/schema';
 import type { CopilotCheck } from '../../../shared/ipc';
 import { Badge } from '../../components/Badge';
 import { Banner } from '../../components/Banner';
@@ -62,6 +64,7 @@ function CommitInput({
   className,
   placeholder,
   clearOnCommit,
+  secret,
 }: {
   value: string;
   onCommit: (v: string) => Promise<boolean> | void;
@@ -70,6 +73,8 @@ function CommitInput({
   className?: string;
   placeholder?: string;
   clearOnCommit?: boolean;
+  /** Shown as dots (an API key). */
+  secret?: boolean;
 }) {
   // null = not editing: show the stored value, so outside changes (Undo) appear immediately.
   const [draft, setDraft] = useState<string | null>(null);
@@ -89,6 +94,8 @@ function CommitInput({
     <TextInput
       size="sm"
       aria-label={label}
+      type={secret ? 'password' : undefined}
+      autoComplete={secret ? 'off' : undefined}
       value={shown}
       placeholder={placeholder}
       invalid={invalid}
@@ -276,6 +283,90 @@ function CopilotSection({
   );
 }
 
+/**
+ * Settings > Job search APIs: the user's own free keys. A source that needs one is not scanned
+ * until it is filled in. Kept on this computer only.
+ */
+function SourceKeysSection({
+  settings,
+  set,
+}: {
+  settings: Settings;
+  set: <K extends keyof Settings>(key: K, value: Settings[K]) => Promise<boolean>;
+}) {
+  const keys = settings.sourceKeys;
+  const state = (service: keyof Settings['sourceKeys']) =>
+    hasSourceKey(keys, service) ? (
+      <Badge tone="green">Set</Badge>
+    ) : (
+      <Badge tone="gray">Not set</Badge>
+    );
+  return (
+    <GroupedSection title="Job search APIs">
+      <GroupedRow
+        icon={Search}
+        tile="blue"
+        title="Adzuna"
+        description="Keyword searches in France and Europe. Free key at developer.adzuna.com"
+      >
+        {state('adzuna')}
+        <CommitInput
+          label="Adzuna application ID"
+          value={keys.adzuna.appId}
+          placeholder="App ID"
+          className="w-28"
+          onCommit={(v) =>
+            set('sourceKeys', { ...keys, adzuna: { ...keys.adzuna, appId: v.trim() } })
+          }
+        />
+        <CommitInput
+          secret
+          label="Adzuna application key"
+          value={keys.adzuna.appKey}
+          placeholder="App key"
+          className="w-36"
+          onCommit={(v) =>
+            set('sourceKeys', { ...keys, adzuna: { ...keys.adzuna, appKey: v.trim() } })
+          }
+        />
+      </GroupedRow>
+      <GroupedRow
+        icon={KeyRound}
+        tile="indigo"
+        title="France Travail"
+        description="Stage offers in France. Free application at francetravail.io"
+      >
+        {state('franceTravail')}
+        <CommitInput
+          label="France Travail client ID"
+          value={keys.franceTravail.clientId}
+          placeholder="Client ID"
+          className="w-28"
+          onCommit={(v) =>
+            set('sourceKeys', {
+              ...keys,
+              franceTravail: { ...keys.franceTravail, clientId: v.trim() },
+            })
+          }
+        />
+        <CommitInput
+          secret
+          label="France Travail client secret"
+          value={keys.franceTravail.clientSecret}
+          placeholder="Client secret"
+          className="w-36"
+          onCommit={(v) =>
+            set('sourceKeys', {
+              ...keys,
+              franceTravail: { ...keys.franceTravail, clientSecret: v.trim() },
+            })
+          }
+        />
+      </GroupedRow>
+    </GroupedSection>
+  );
+}
+
 const THEMES = [
   { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
@@ -406,6 +497,8 @@ export function SettingsPage({ isPackaged }: { isPackaged: boolean }) {
           />
         </GroupedRow>
       </GroupedSection>
+
+      <SourceKeysSection settings={settings} set={set} />
 
       <CopilotSection settings={settings} set={set} />
 

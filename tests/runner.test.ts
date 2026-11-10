@@ -77,7 +77,12 @@ describe('seed sync', () => {
       .all();
     expect(enabled).not.toContain('InstaDeep');
     expect(enabled).not.toContain('Entrelacs');
-    expect(scannableSources(t.db)).toHaveLength(seeds.filter((s) => s.status === 'active').length);
+    // Keyed API sources (Adzuna, France Travail) wait for the user's key.
+    const keyed = seeds.filter((s) => s.kind === 'adzuna' || s.kind === 'france_travail').length;
+    expect(keyed).toBe(2);
+    expect(scannableSources(t.db)).toHaveLength(
+      seeds.filter((s) => s.status === 'active').length - keyed,
+    );
   });
 });
 

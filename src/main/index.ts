@@ -732,7 +732,8 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
         return r.canceled ? null : (r.filePaths[0] ?? null);
       },
       readTextFile: (path) => readFileSync(path, 'utf8'),
-      testSource: (source) => testFetch(source, http),
+      testSource: (source) =>
+        testFetch(source, http, undefined, getSetting(database, 'sourceKeys')),
       checkCopilot: (settings) => checkClaude(settings, { cwd: copilotFolder() }),
       copilot,
       savePdf: async (html, suggestedName) => {

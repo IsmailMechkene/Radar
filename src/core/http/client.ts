@@ -33,21 +33,34 @@ export class MemoryCache implements HttpCache {
   }
 }
 
+/**
+ * Hides secrets a URL may carry in its query (an API key some services only take there), so they
+ * never reach an error message, the log or `sources.last_error`.
+ */
+export function redactSecrets(text: string): string {
+  return text.replace(
+    /([?&](?:app_id|[\w.-]*(?:key|secret|token|password)[\w.-]*)=)[^&\s#]+/gi,
+    '$1***',
+  );
+}
+
 export class HttpError extends Error {
+  readonly url: string;
   constructor(
-    readonly url: string,
+    url: string,
     readonly status: number | null,
     message: string,
     options?: { cause?: unknown },
   ) {
-    super(message, options);
+    super(redactSecrets(message), options);
+    this.url = redactSecrets(url);
     this.name = 'HttpError';
   }
 }
 
 export class RobotsDisallowedError extends Error {
   constructor(readonly url: string) {
-    super(`robots.txt disallows ${url}`);
+    super(`robots.txt disallows ${redactSecrets(url)}`);
     this.name = 'RobotsDisallowedError';
   }
 }
@@ -85,6 +98,16 @@ export interface GetOptions {
   accept?: string;
   /** Accept-Language; pages that localize by IP otherwise change language between fetches. */
   language?: string;
+  /** Extra request headers (an API's Authorization). */
+  headers?: Readonly<Record<string, string>>;
+  /**
+   * A documented API called with the user's own key, under the provider's terms and limits.
+   * robots.txt speaks to crawlers, and such hosts often disallow everything, so it is not
+   * consulted. Never set this for a page or a keyless feed. Throttling and backoff still apply.
+   */
+  keyed?: boolean;
+  /** A longer gap between requests to this host than the client's default (an API quota). */
+  minIntervalMs?: number;
 }
 
 const RETRYABLE = (status: number) => status === 429 || status >= 500;
@@ -153,14 +176,24 @@ export function createHttpClient(opts: HttpClientOptions = {}) {
     if (at > t) await sleep(at - t);
   }
 
-  async function attempt(url: string, headers: Record<string, string>): Promise<Response> {
+  async function attempt(
+    url: string,
+    headers: Record<string, string>,
+    post?: string,
+  ): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const verb = post === undefined ? 'GET' : 'POST';
     try {
-      return await doFetch(url, { headers, redirect: 'manual', signal: controller.signal });
+      return await doFetch(url, {
+        headers,
+        redirect: 'manual',
+        signal: controller.signal,
+        ...(post === undefined ? {} : { method: 'POST', body: post }),
+      });
     } catch (err) {
       const reason = controller.signal.aborted ? `timed out after ${timeoutMs} ms` : String(err);
-      throw new HttpError(url, null, `GET ${url} failed: ${reason}`, { cause: err });
+      throw new HttpError(url, null, `${verb} ${url} failed: ${reason}`, { cause: err });
     } finally {
       clearTimeout(timer);
     }
@@ -172,13 +205,14 @@ export function createHttpClient(opts: HttpClientOptions = {}) {
     host: string,
     intervalMs: number,
     headers: Record<string, string>,
+    post?: string,
   ) {
     let lastError: unknown;
     for (let i = 0; i <= maxRetries; i++) {
       await throttle(host, intervalMs);
       let res: Response;
       try {
-        res = await attempt(url, headers);
+        res = await attempt(url, headers, post);
       } catch (err) {
         lastError = err;
         if (i < maxRetries) await sleep(Math.min(maxWaitMs, backoffBaseMs * 2 ** i));
@@ -186,7 +220,11 @@ export function createHttpClient(opts: HttpClientOptions = {}) {
       }
       if (!RETRYABLE(res.status) || i === maxRetries) return res;
       const wait = parseRetryAfter(res.headers.get('retry-after'), now()) ?? backoffBaseMs * 2 ** i;
-      lastError = new HttpError(url, res.status, `GET ${url} answered ${res.status}`);
+      lastError = new HttpError(
+        url,
+        res.status,
+        `${post === undefined ? 'GET' : 'POST'} ${url} answered ${res.status}`,
+      );
       await sleep(Math.min(maxWaitMs, wait));
     }
     throw lastError instanceof Error
@@ -248,11 +286,19 @@ export function createHttpClient(opts: HttpClientOptions = {}) {
         if (u.protocol !== 'https:' && u.protocol !== 'http:') {
           throw new HttpError(url, null, `Unsupported protocol in ${current}`);
         }
-        const robots = await robotsFor(u.origin, u.host);
+        // A keyed API call stays on its host: a redirect elsewhere gets the normal robots check.
+        const robots = options.keyed && hop === 0 ? ALLOW_ALL : await robotsFor(u.origin, u.host);
         if (!robots.isAllowed(`${u.pathname}${u.search}`)) throw new RobotsDisallowedError(current);
-        const intervalMs = Math.max(minIntervalMs, (robots.crawlDelaySeconds ?? 0) * 1000);
+        const intervalMs = Math.max(
+          minIntervalMs,
+          options.minIntervalMs ?? 0,
+          (robots.crawlDelaySeconds ?? 0) * 1000,
+        );
 
-        const headers: Record<string, string> = { 'User-Agent': userAgent };
+        const headers: Record<string, string> = {
+          ...(hop === 0 ? options.headers : undefined),
+          'User-Agent': userAgent,
+        };
         if (options.accept) headers['Accept'] = options.accept;
         if (options.language) headers['Accept-Language'] = options.language;
         if (hop === 0 && cached?.etag) headers['If-None-Match'] = cached.etag;
@@ -288,9 +334,40 @@ export function createHttpClient(opts: HttpClientOptions = {}) {
       return { url, status: res.status, body, contentType, fromCache: false };
     },
 
+    /**
+     * POST of a form to a keyed API (an OAuth token request). Redirects are not followed and
+     * nothing is cached; the body never appears in an error.
+     */
+    async postForm(url: string, form: Readonly<Record<string, string>>): Promise<HttpResponse> {
+      const u = new URL(url);
+      if (u.protocol !== 'https:') throw new HttpError(url, null, `POST ${url}: https only`);
+      const res = await request(
+        url,
+        u.host,
+        minIntervalMs,
+        {
+          'User-Agent': userAgent,
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        new URLSearchParams(form).toString(),
+      );
+      if (res.status < 200 || res.status >= 300) {
+        await res.body?.cancel();
+        throw new HttpError(url, res.status, `POST ${url} answered ${res.status}`);
+      }
+      return {
+        url,
+        status: res.status,
+        body: await readBody(res, maxBodyBytes, url),
+        contentType: res.headers.get('content-type'),
+        fromCache: false,
+      };
+    },
+
     /** GET and parse JSON; a body that is not JSON is an HttpError. */
-    async getJson(url: string): Promise<unknown> {
-      const res = await this.get(url, { accept: 'application/json' });
+    async getJson(url: string, options: GetOptions = {}): Promise<unknown> {
+      const res = await this.get(url, { accept: 'application/json', ...options });
       try {
         return JSON.parse(res.body) as unknown;
       } catch (err) {

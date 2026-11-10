@@ -9,6 +9,25 @@ function isValidTimeZone(tz: string): boolean {
   }
 }
 
+const secret = z.string().trim().max(300);
+/**
+ * The user's own keys for job search APIs (free accounts). Empty = not set: the source that needs
+ * it is not scanned. Kept on this computer only (never synced, never exported).
+ */
+export const sourceKeysSchema = z.strictObject({
+  adzuna: z.strictObject({ appId: secret, appKey: secret }),
+  franceTravail: z.strictObject({ clientId: secret, clientSecret: secret }),
+});
+export type SourceKeys = z.output<typeof sourceKeysSchema>;
+export const NO_SOURCE_KEYS: SourceKeys = {
+  adzuna: { appId: '', appKey: '' },
+  franceTravail: { clientId: '', clientSecret: '' },
+};
+/** True when every part of that service's key is filled in. */
+export function hasSourceKey(keys: SourceKeys, service: keyof SourceKeys): boolean {
+  return Object.values(keys[service]).every((v) => v.length > 0);
+}
+
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM (24h)');
 
 export const settingsSchema = z.strictObject({
@@ -50,6 +69,7 @@ export const settingsSchema = z.strictObject({
   }),
   // The CV every Copilot review and tailored CV starts from (plain text or Markdown).
   masterCv: z.string().max(100_000),
+  sourceKeys: sourceKeysSchema,
 });
 
 export type Settings = z.output<typeof settingsSchema>;
@@ -79,4 +99,5 @@ export const DEFAULT_SETTINGS: Settings = {
   backupFolder: null,
   copilot: { enabled: false, claudePath: null, model: 'sonnet' },
   masterCv: '',
+  sourceKeys: NO_SOURCE_KEYS,
 };

@@ -2,6 +2,7 @@
 // throws; it is skipped and reported in `errors` so the runner can log it (SPEC section 12).
 import { z } from 'zod';
 import type { HttpClient } from '../http/client';
+import type { SourceKeys } from '../settings/schema';
 
 export const remoteTypeSchema = z.enum(['remote', 'hybrid', 'onsite', 'unknown']);
 export type RemoteType = z.output<typeof remoteTypeSchema>;
@@ -67,10 +68,16 @@ export interface AdapterSource {
 
 export interface AdapterContext {
   http: HttpClient;
+  /** The user's API keys (Settings), for adapters that declare `needsKey`. */
+  keys?: SourceKeys;
 }
 
 export interface Adapter<C = unknown> {
   kind: string;
+  /** The API key this adapter cannot work without; its sources are not scanned until it is set. */
+  needsKey?: keyof SourceKeys;
+  /** A quota-limited API: a source that succeeded less than this many hours ago is not re-scanned. */
+  minHoursBetweenScans?: number;
   /** Validates `source.config` before anything is fetched. */
   configSchema: z.ZodType<C>;
   /** Fetches and parses. Throws only when the source as a whole fails (network, bad payload). */

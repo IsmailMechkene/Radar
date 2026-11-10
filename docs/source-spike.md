@@ -82,3 +82,27 @@ US-only boards without internship history and very small boards were not added.
 
 Recruitee company names were guessed: 7 of 54 exist (bunq, Channable, Helloprint, Effectory, Squla,
 Climeworks, Tellent), and only bunq listed internships.
+
+## Addendum: keyed job search APIs (2026-11-10)
+
+A read-only fetch of all 84 seed sources that day returned 12,279 postings, of which 463 were
+internships or programs (3.8%), most of them in the United States; France had about 50, half from
+one company. The boards cover elite tech employers, not the market a student in Tunisia applies
+to, so two keyword-search APIs were added.
+
+| Source         | Endpoint                                                                                                                                                                                                                                                                                 | Key                                          | robots.txt                                                                        | Terms                                                                           | Verdict                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Adzuna         | `https://api.adzuna.com/v1/api/jobs/{country}/search/1?app_id=&app_key=&what=&max_days_old=&results_per_page=50&sort_by=date`                                                                                                                                                            | Yes, free (`app_id`, `app_key` in the query) | `api.adzuna.com`: "User-agent: \* / Disallow: /" (fetched that day)               | Permitted: "Personal and academic research"; "acknowledge Adzuna as the source" | **implemented** (`src/core/adapters/adzuna.ts`), not checked live: no key at hand         |
+| France Travail | `https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search?motsCles=&publieeDepuis=&range=0-149` with a Bearer token from `https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=/partenaire` (client credentials, scope `api_offresdemploiv2 o2dsoffre`) | Yes, free application (client id and secret) | `api.francetravail.io`: "User-Agent: \* / Disallow: /"; the token host allows all | Public API for registered applications (francetravail.io)                       | **implemented** (`src/core/adapters/france-travail.ts`), not checked live: no application |
+
+**Decision on robots.txt.** Both API hosts disallow everything. The earlier drops (Remotive,
+SmartRecruiters, Personio) were keyless feeds, and they stay dropped. A documented API that issues
+each user a key under its own terms is addressed to that user, not to crawlers, so requests marked
+`keyed` skip the robots.txt check. The owner of this project approved that exception on 2026-11-10
+for adapters that authenticate with the user's own key, and for nothing else.
+
+**To verify once keys exist:** the exact Adzuna parameter names beyond those on its documentation
+page (`max_days_old`, `sort_by=date`, a maximum of 50 results per page are taken from the
+interactive reference as remembered, not from a live answer), the country list, and the France
+Travail answer shape and its 204 for no results. The fixtures in `fixtures/adzuna/` and
+`fixtures/france-travail/` are hand-written from the documented shapes and say so.

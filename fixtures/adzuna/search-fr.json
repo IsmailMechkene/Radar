@@ -1,0 +1,62 @@
+{
+  "_note": "Hand-written from the response shape in developer.adzuna.com/docs/search (2026-11-10). Not recorded live: no API key was available. Replace with a recorded answer once one is.",
+  "__CLASS__": "Adzuna::API::Response::JobSearchResults",
+  "count": 4,
+  "results": [
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "5012345678",
+      "title": "<strong>Stage</strong> - Data Scientist / <strong>Machine Learning</strong> (H/F)",
+      "description": "Dans le cadre d'un <strong>stage</strong> de 6 mois, vous rejoignez l'équipe data. Python, PyTorch, SQL. Convention de <strong>stage</strong> obligatoire…",
+      "created": "2026-11-03T09:14:22Z",
+      "redirect_url": "https://www.adzuna.fr/land/ad/5012345678?se=abc&utm_medium=api&utm_source=12345&v=XYZ",
+      "company": {
+        "__CLASS__": "Adzuna::API::Response::Company",
+        "display_name": "Acme Mobilités"
+      },
+      "location": {
+        "__CLASS__": "Adzuna::API::Response::Location",
+        "display_name": "Nanterre, Hauts-de-Seine",
+        "area": ["France", "Ile-de-France", "Hauts-de-Seine", "Nanterre"]
+      },
+      "category": {
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "label": "Emplois Informatique",
+        "tag": "it-jobs"
+      },
+      "contract_time": "full_time",
+      "salary_is_predicted": "0"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": 5012345679,
+      "title": "Ingénieur Machine Learning Senior",
+      "description": "CDI. Vous concevez nos modèles de recommandation…",
+      "created": "2026-11-01T10:00:00Z",
+      "redirect_url": "https://www.adzuna.fr/land/ad/5012345679?se=abc",
+      "company": { "display_name": "Acme Retail" },
+      "location": {
+        "display_name": "Paris, Ile-de-France",
+        "area": ["France", "Ile-de-France", "Paris"]
+      },
+      "category": { "label": "Emplois Informatique", "tag": "it-jobs" },
+      "contract_type": "permanent",
+      "contract_time": "full_time"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "5012345680",
+      "title": "Stagiaire Développeur Backend",
+      "description": "Node.js et PostgreSQL au sein d'une équipe produit.",
+      "created": "2026-10-28T08:30:00Z",
+      "redirect_url": "https://www.adzuna.fr/land/ad/5012345680?se=abc",
+      "location": { "display_name": "Lyon, Rhône" },
+      "category": { "label": "Emplois Informatique", "tag": "it-jobs" }
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "5012345681",
+      "description": "An item without a title or link is skipped, not thrown."
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import { finishRun, startRun, type RunTrigger } from './db/runs';
 import { sourceRowSchema, type OpportunityInput, type SourceRow } from './db/schemas';
 import { canonicalUrl, dedupeKey } from './dedupe';
 import type { HttpClient } from './http/client';
+import { hasSourceKey, NO_SOURCE_KEYS, sourceKeysSchema, type SourceKeys } from './settings/schema';
 
 export interface SourceOutcome {
   sourceId: number;
@@ -44,22 +45,41 @@ export interface ScanOptions {
   adapters?: Readonly<Record<string, Adapter>>;
   /** Called after each source, e.g. to report progress. */
   onSource?: (outcome: SourceOutcome, done: number, total: number) => void;
+  /** The user's API keys; default: the `sourceKeys` setting. */
+  keys?: SourceKeys;
   /** Checked before each source; true ends the scan early (Radar was locked). */
   shouldStop?: () => boolean;
 }
 
-/** Enabled sources that have an adapter (pending, sample and unknown kinds are not scanned). */
+/** The `sourceKeys` setting; none on a database whose settings are not seeded yet. */
+export function storedSourceKeys(db: Database.Database): SourceKeys {
+  const row = db.prepare("SELECT value_json FROM settings WHERE key = 'sourceKeys'").get() as
+    { value_json: string } | undefined;
+  if (!row) return NO_SOURCE_KEYS;
+  const parsed = sourceKeysSchema.safeParse(JSON.parse(row.value_json));
+  return parsed.success ? parsed.data : NO_SOURCE_KEYS;
+}
+
+/**
+ * Enabled sources that have an adapter (pending, sample and unknown kinds are not scanned). A
+ * source whose adapter needs an API key the user has not entered is left out, not failed.
+ */
 export function scannableSources(
   db: Database.Database,
   adapters: Readonly<Record<string, Adapter>> = ADAPTERS,
   only?: readonly string[],
+  keys: SourceKeys = storedSourceKeys(db),
 ): SourceRow[] {
   const wanted = only?.map((n) => n.trim().toLowerCase());
+  const keyed = (kind: string) => {
+    const needs = adapters[kind]!.needsKey;
+    return !needs || hasSourceKey(keys, needs);
+  };
   return db
     .prepare('SELECT * FROM sources WHERE enabled = 1 AND paused = 0 ORDER BY id')
     .all()
     .map((r) => sourceRowSchema.parse(r))
-    .filter((s) => s.kind in adapters)
+    .filter((s) => s.kind in adapters && keyed(s.kind))
     .filter((s) => !wanted || wanted.includes(s.name.toLowerCase()));
 }
 
@@ -151,7 +171,18 @@ function oneLine(err: unknown): string {
 export async function runScan(db: Database.Database, opts: ScanOptions): Promise<ScanSummary> {
   const now = opts.now ?? (() => new Date());
   const adapters = opts.adapters ?? ADAPTERS;
-  const sources = scannableSources(db, adapters, opts.only);
+  const keys = opts.keys ?? storedSourceKeys(db);
+  const startedAt = now().getTime();
+  // Quota-limited APIs are read at most once per their adapter's interval (half an hour of
+  // slack, so a daily source is not pushed to the scan after).
+  const rested = (s: SourceRow) => {
+    const hours = adapters[s.kind]!.minHoursBetweenScans;
+    if (!hours || !s.last_ok_at) return true;
+    const due = startedAt - new Date(s.last_ok_at).getTime() >= (hours - 0.5) * 3_600_000;
+    if (!due) console.log(`[scan] ${s.name}: read less than ${hours} h ago, not read again yet`);
+    return due;
+  };
+  const sources = scannableSources(db, adapters, opts.only, keys).filter(rested);
   const runId = startRun(db, opts.trigger, now());
   const outcomes: SourceOutcome[] = [];
   let stopped = 0;
@@ -171,7 +202,7 @@ export async function runScan(db: Database.Database, opts: ScanOptions): Promise
           url: source.url,
           config: adapterConfig(source.config_json),
         },
-        { http: opts.http },
+        { http: opts.http, keys },
       );
       const counts = storeResult(db, source, result, now());
       outcome = {

@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import type Database from 'better-sqlite3-multiple-ciphers';
 
 /** Tables in export order, with the columns left out (if any). */
+/** Settings rows that never leave the computer (API keys). */
+export const PRIVATE_SETTINGS: readonly string[] = ['sourceKeys'];
+
 export const EXPORT_TABLES: readonly { name: string; omit?: readonly string[] }[] = [
   { name: 'opportunities' },
   { name: 'opportunity_sources' },
@@ -27,7 +30,9 @@ export type Row = Record<string, unknown>;
 export function readTables(db: Database.Database): Record<string, Row[]> {
   const out: Record<string, Row[]> = {};
   for (const t of EXPORT_TABLES) {
-    const rows = db.prepare(`SELECT * FROM ${t.name} ORDER BY rowid`).all() as Row[];
+    const all = db.prepare(`SELECT * FROM ${t.name} ORDER BY rowid`).all() as Row[];
+    const rows =
+      t.name === 'settings' ? all.filter((r) => !PRIVATE_SETTINGS.includes(String(r['key']))) : all;
     out[t.name] = t.omit
       ? rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !t.omit!.includes(k))))
       : rows;

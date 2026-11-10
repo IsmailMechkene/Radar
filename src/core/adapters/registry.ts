@@ -1,6 +1,8 @@
 // Adapter kind -> implementation. New sources register here.
+import { adzunaAdapter } from './adzuna';
 import { arbeitnowAdapter } from './arbeitnow';
 import { ashbyAdapter } from './ashby';
+import { franceTravailAdapter } from './france-travail';
 import { greenhouseAdapter } from './greenhouse';
 import { leverAdapter } from './lever';
 import { recruiteeAdapter } from './recruitee';
@@ -8,7 +10,9 @@ import type { Adapter } from './types';
 
 export const ADAPTERS: Readonly<Record<string, Adapter>> = {
   [ashbyAdapter.kind]: ashbyAdapter as Adapter,
+  [adzunaAdapter.kind]: adzunaAdapter as Adapter,
   [arbeitnowAdapter.kind]: arbeitnowAdapter as Adapter,
+  [franceTravailAdapter.kind]: franceTravailAdapter as Adapter,
   [greenhouseAdapter.kind]: greenhouseAdapter as Adapter,
   [leverAdapter.kind]: leverAdapter as Adapter,
   [recruiteeAdapter.kind]: recruiteeAdapter as Adapter,
