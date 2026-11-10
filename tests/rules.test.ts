@@ -189,19 +189,48 @@ describe('scoring details', () => {
     expect(kinds(eng, 'out')).toEqual([]);
   });
 
-  it('a period or length outside your window puts a posting out, with what it said', () => {
-    expect(score(input(byId('fall-2026-intern'))).breakdown.summary).toBe(
-      'Out: When: “Fall 2026” (Sep–Dec 2026), you are free Jun–Sep 2027',
+  it('a period or length outside your window holds an internship at Maybe, never out', () => {
+    const fall = score(input(byId('fall-2026-intern')));
+    expect(fall.verdict).toBe('maybe');
+    expect(kinds(fall, 'out')).toEqual([]);
+    expect(kinds(fall, 'gate').find((g) => g.id === 'when')!.state).toBe('no');
+    expect(kinds(fall, 'check')[0]!.detail).toBe(
+      'When: “Fall 2026” (Sep–Dec 2026), you are free Jun–Sep 2027',
     );
-    expect(score(input(byId('stage-ia-paris-fr'))).breakdown.summary).toBe(
-      'Out: Length: “6 mois”, you can stay up to 3 months',
+    const stage = score(input(byId('stage-ia-paris-fr')));
+    expect(stage.breakdown.summary).toBe(
+      'Check first: Length: “6 mois”, you can stay up to 3 months',
     );
+    expect(stage.eligibilityNotes).toContain('Length: “6 mois”');
+    // A month and year in the title is the start, with no "starting" word needed.
+    expect(score(input(byId('stage-janvier-title-fr'))).breakdown.summary).toBe(
+      'Check first: When: “Janvier 2027” (Jan–Feb 2027), you are free Jun–Sep 2027',
+    );
+    // A regular job (search mode "all") with the wrong dates is still out.
+    const job = { ...input(byId('fall-2026-intern')), opportunity_type: 'fulltime' as const };
+    expect(score(job, { ...profile, searchMode: 'all' }).breakdown.summary).toMatch(/^Out: When/);
     // A longer stay allowed in the rules lets it in.
     const longer = compileRules({ ...rules, when: { ...rules.when, maxMonths: 6 } });
     expect(score(input(byId('stage-ia-paris-fr')), profile, longer).verdict).toBe('apply');
     // A PFE's length is not checked.
     const pfe = { ...input(byId('stage-ia-paris-fr')), opportunity_type: 'pfe' as const };
     expect(kinds(score(pfe), 'gate').find((g) => g.id === 'length')!.state).toBe('unclear');
+  });
+
+  it('a place outside the country table, or only relocation help in a hard country, waits', () => {
+    const sg = score(input(byId('ml-intern-singapore-unknown-country')));
+    expect(sg.breakdown.summary).toBe(
+      'Check first: Work there: “Singapore” is not in your country list',
+    );
+    const us = score(input(byId('ml-intern-us-relocation-only')));
+    expect(kinds(us, 'gate')[2]).toMatchObject({ state: 'unclear' });
+    expect(us.breakdown.summary).toMatch(/^Check first: Work there: United States/);
+    // A named visa still passes there.
+    const sponsored = {
+      ...input(byId('ml-intern-us-relocation-only')),
+      description: 'Python and PyTorch. Visa sponsorship is available.',
+    };
+    expect(kinds(score(sponsored), 'gate')[2]).toMatchObject({ state: 'yes' });
   });
 
   it('where you can work: remote limits, hard countries and visa help', () => {

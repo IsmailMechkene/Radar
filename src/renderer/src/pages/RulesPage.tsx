@@ -512,7 +512,7 @@ export function RulesPage() {
           <Card
             id="rules-when"
             title="When"
-            description="When you are free and how long you can stay. A posting that states a period or length outside these is out; one that states none passes."
+            description="When you are free and how long you can stay. An internship that states a period or length outside these waits at Maybe for you to check (a regular job is out); one that states none passes."
           >
             <FixedRow
               title="Free from"

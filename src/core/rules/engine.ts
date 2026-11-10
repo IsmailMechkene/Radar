@@ -384,7 +384,11 @@ export function scoreOpportunity(
     const p = periods[0]!;
     const detail = `${quoteAt(p.index, p.length)} (${span(p.from, p.to)}), you are free ${window}`;
     whenGate = { id: 'when', label: 'When', state: 'no', detail };
-    outs.push(`When: ${detail}`);
+    // An internship is never put out for its dates: it waits at Maybe for you to decide.
+    if (studentType) {
+      checks.push(`When: ${detail}`);
+      notes.push(`When: ${detail}`);
+    } else outs.push(`When: ${detail}`);
   }
 
   // --- Gate: length (a PFE is as long as your school says, so it is not checked) ---
@@ -414,7 +418,11 @@ export function scoreOpportunity(
       const l = lengths[0]!;
       const detail = `${quoteAt(l.index, l.length)}, you can stay up to ${months(w.maxMonths)}`;
       lengthGate = { id: 'length', label: 'Length', state: 'no', detail };
-      outs.push(`Length: ${detail}`);
+      // Same for its length (most French stages run 4 to 6 months).
+      if (studentType) {
+        checks.push(`Length: ${detail}`);
+        notes.push(`Length: ${detail}`);
+      } else outs.push(`Length: ${detail}`);
     }
   }
 
@@ -452,9 +460,12 @@ export function scoreOpportunity(
     const loc = o.location ?? '';
     const atHome = c.homeM.find(loc);
     const country = c.countries.find((k) => k.m.find(loc));
+    // Relocation help or "international students" is not a visa: it passes only where a visa
+    // is within reach (a known country that is not hard).
+    const visaNamed = visa !== null && /visa|sponsor|permit/i.test(visa);
     if (atHome && !country) {
       accessGate = gate('yes', `${loc}: where you live`);
-    } else if (visa) {
+    } else if (visa && (visaNamed || (country && country.access !== 'hard'))) {
       accessGate = gate('yes', `Visa help: ${quote(visa)}`);
     } else if (amb) {
       accessGate = gate('unclear', `${quote(amb)}`);
@@ -465,6 +476,8 @@ export function scoreOpportunity(
         'unclear',
         loc ? `${loc}: country not in your list` : 'Location not stated',
       );
+      // A place the country table does not know may need a visa: Apply waits until you looked.
+      if (loc) checks.push(`Work there: ${quote(loc)} is not in your country list`);
     } else if (country.access === 'easy') {
       accessGate = gate('yes', `${country.name}: ${country.note}`);
     } else if (country.access === 'possible') {

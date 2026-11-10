@@ -76,7 +76,7 @@
     },
     {
       "id": "ml-intern-toronto",
-      "expected": "skip",
+      "expected": "maybe",
       "title": "Machine Learning Intern/Co-op (Winter 2027)",
       "org": "Cohere",
       "location": "Toronto · Canada",
@@ -84,7 +84,8 @@
       "opportunity_type": "internship",
       "language": "en",
       "description": "Work on embeddings and RAG with Python and PyTorch. Open to students currently in a university program.",
-      "posted_days_ago": 8
+      "posted_days_ago": 8,
+      "check": true
     },
     {
       "id": "ai-research-intern-abu-dhabi",
@@ -136,7 +137,7 @@
     },
     {
       "id": "stage-ia-paris-fr",
-      "expected": "skip",
+      "expected": "maybe",
       "title": "Stage - Ingénieur IA (H/F)",
       "org": "Acme France",
       "location": "Paris",
@@ -144,7 +145,8 @@
       "opportunity_type": "internship",
       "language": "fr",
       "description": "Stage de 6 mois en intelligence artificielle. Vous travaillerez avec Python, PyTorch et des LLM. Étudiant en école d'ingénieur.",
-      "posted_days_ago": 3
+      "posted_days_ago": 3,
+      "check": true
     },
     {
       "id": "frontend-intern-paris",
@@ -506,24 +508,26 @@
       "language": "en",
       "opportunity_type": "internship",
       "id": "fall-2026-intern",
-      "expected": "skip",
+      "expected": "maybe",
       "title": "Software Engineer Intern (Fall 2026)",
       "org": "Acme Maps",
       "location": "Paris",
       "remote_type": "onsite",
-      "description": "Python and React services for our routing engine."
+      "description": "Python and React services for our routing engine.",
+      "check": true
     },
     {
       "posted_days_ago": 3,
       "language": "en",
       "opportunity_type": "internship",
       "id": "year-in-title-2026",
-      "expected": "skip",
+      "expected": "maybe",
       "title": "Software Engineering Intern 2026",
       "org": "Acme Bank",
       "location": "Paris, France",
       "remote_type": "hybrid",
-      "description": "Backend services in Python and Postgres."
+      "description": "Backend services in Python and Postgres.",
+      "check": true
     },
     {
       "posted_days_ago": 3,
@@ -657,6 +661,45 @@
       "location": "London, UK",
       "remote_type": "onsite",
       "description": "Sell our AWS consulting services. Summer 2027."
+    },
+    {
+      "id": "stage-janvier-title-fr",
+      "expected": "maybe",
+      "check": true,
+      "title": "Stage - Data Scientist - H/F - Janvier 2027",
+      "org": "Acme Retail",
+      "location": "Saint-Denis",
+      "remote_type": "hybrid",
+      "opportunity_type": "internship",
+      "language": "fr",
+      "description": "Vous travaillerez avec Python, PyTorch et des LLM au sein de l'équipe data.",
+      "posted_days_ago": 3
+    },
+    {
+      "id": "ml-intern-singapore-unknown-country",
+      "expected": "maybe",
+      "check": true,
+      "title": "Machine Learning Intern (Summer 2027)",
+      "org": "Acme Agents",
+      "location": "Singapore",
+      "remote_type": "onsite",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Train and evaluate models with Python and PyTorch.",
+      "posted_days_ago": 3
+    },
+    {
+      "id": "ml-intern-us-relocation-only",
+      "expected": "maybe",
+      "check": true,
+      "title": "Machine Learning Intern (Summer 2027)",
+      "org": "Acme Data",
+      "location": "Foster City, CA",
+      "remote_type": "onsite",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Train and evaluate models with Python and PyTorch. Relocation assistance is provided.",
+      "posted_days_ago": 3
     }
   ]
 }

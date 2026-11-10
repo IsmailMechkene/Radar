@@ -5,7 +5,8 @@
 // - Seasons with a year: "Summer 2027", "Summer Internship 2027", "2027 Summer", "été 2027".
 //   winter = Jan–Apr, spring = Feb–May, summer = May–Aug, fall/autumn = Sep–Dec (co-op terms).
 // - A month range with a year: "June – August 2027", "juin à septembre 2027".
-// - A start month with a year after a start cue: "starting June 2027", "à partir de juin 2027".
+// - A start month with a year after a start cue: "starting June 2027", "à partir de juin 2027",
+//   or anywhere in the title ("Stage Data Scientist - Janvier 2027").
 //   The period then runs for your shortest length from that month.
 // - A year in the title only ("Software Engineering Intern 2026") when nothing else is stated.
 // - Lengths: "6 months", "6-month", "12 weeks", "3 to 6 months", "stage de 6 mois". Phrases about
@@ -152,10 +153,12 @@ export function readPeriods(title: string, description: string, startLength: num
     });
     ranged.push([m.index, m.index + m[0].length]);
   }
+  const titleEnd = fold(title).length;
   for (const m of text.matchAll(MONTH_YEAR)) {
     if (ranged.some(([s, e]) => m.index >= s && m.index < e)) continue;
     const before = text.slice(Math.max(0, m.index - 40), m.index);
-    if (!START_CUE.test(before)) continue;
+    // A month and year in a title is when it starts; in the description it needs a start cue.
+    if (m.index >= titleEnd && !START_CUE.test(before)) continue;
     const from = Number(m[2]) * 12 + MONTHS[m[1]!]!;
     out.push({ from, to: from + run - 1, index: m.index, length: m[0].length });
   }
