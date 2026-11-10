@@ -154,7 +154,12 @@ function isAppUrl(url: string | undefined): boolean {
   if (!url) return false;
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
   if (!app.isPackaged && devUrl && url.startsWith(devUrl)) return true;
-  return url.startsWith(pathToFileURL(join(__dirname, '../renderer/')).toString());
+  const own = pathToFileURL(join(__dirname, '../renderer/')).toString();
+  // Windows paths ignore case: the drive letter can differ between how Radar was started and
+  // the URL Chromium reports ("g:" and "G:"), which would refuse Radar's own page.
+  return process.platform === 'win32'
+    ? url.toLowerCase().startsWith(own.toLowerCase())
+    : url.startsWith(own);
 }
 
 function createWindow(kind: WindowKind, onShown?: () => void): BrowserWindow {
