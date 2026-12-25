@@ -16,7 +16,6 @@ import {
   resetUserRules,
   saveUserRules,
 } from '../src/core/rules/store';
-import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import {
   addCountry,
   canRemove,
@@ -34,13 +33,13 @@ import {
   verdictReason,
 } from '../src/renderer/src/lib/rules';
 import { FIT_MAX } from '../src/core/rules/engine';
-import { tempDb } from './helpers';
+import { STUDENT_SETTINGS, tempDb } from './helpers';
 
 const NOW = new Date('2026-10-16T08:00:00.000Z');
 const defaults = parseRules(
   JSON.parse(readFileSync(join(__dirname, '..', 'seeds', 'rules.json'), 'utf8')),
 );
-const settings = DEFAULT_SETTINGS;
+const settings = STUDENT_SETTINGS;
 const profile = profileFromSettings(settings);
 
 describe('stored rules', () => {

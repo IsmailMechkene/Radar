@@ -20,8 +20,7 @@ import { STRICTNESS } from '../src/core/rules/thresholds';
 import { visaStance } from '../src/core/rules/visa';
 import { monthIndex, periodFits, readLengths, readPeriods } from '../src/core/rules/when';
 import { fold } from '../src/core/text';
-import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
-import { tempDb } from './helpers';
+import { STUDENT_SETTINGS, tempDb } from './helpers';
 
 const NOW = new Date('2026-10-16T08:00:00.000Z');
 const read = (rel: string) =>
@@ -29,7 +28,7 @@ const read = (rel: string) =>
 const rulesRaw = read('seeds/rules.json') as Rules;
 const rules = parseRules(rulesRaw);
 const compiled = compileRules(rules);
-const profile: ScoringProfile = profileFromSettings(DEFAULT_SETTINGS);
+const profile: ScoringProfile = profileFromSettings(STUDENT_SETTINGS);
 
 interface LabelledCase extends Omit<ScoringInput, 'posted_at' | 'first_seen_at' | 'deadline_at'> {
   id: string;
@@ -415,6 +414,10 @@ describe('scoring details', () => {
     expect(gpa.eligibilityNotes).toBe(
       'GPA requirement: “CGPA of 3.5/4” requested. Your 15/20 is unverified',
     );
+    const noGrade = score(input(byId('ugrip-gpa')), { ...profile, gradeRaw: '' });
+    expect(noGrade.eligibilityNotes).toBe(
+      'GPA requirement: “CGPA of 3.5/4” requested. Compare it with your own',
+    );
     const auth = score(input(byId('authorized-to-work-us')));
     expect(auth.eligibilityNotes).toMatch(
       /^Work authorization: “must be authorized to work” may exclude you/,
@@ -519,7 +522,7 @@ describe('scoring details', () => {
 
   it('settings keys that change scores', () => {
     expect(SCORING_SETTING_KEYS).toContain('targetRegions');
-    expect(profileFromSettings(DEFAULT_SETTINGS).gradeRaw).toBe('15/20');
+    expect(profileFromSettings(STUDENT_SETTINGS).gradeRaw).toBe('15/20');
   });
 });
 

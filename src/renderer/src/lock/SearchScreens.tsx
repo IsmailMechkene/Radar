@@ -112,7 +112,12 @@ export function SearchQuestions() {
           />
         </div>
         <ErrorLine message={error} />
-        <SubmitButton busy={busy} onClick={last ? finish : () => setStep('terms')}>
+        <SubmitButton
+          busy={busy}
+          // No guess about where someone lives: it decides what is open to them.
+          disabled={!answers.homeCountry}
+          onClick={last ? finish : () => setStep('terms')}
+        >
           {last ? 'Start searching' : 'Continue'}
         </SubmitButton>
       </div>

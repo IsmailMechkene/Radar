@@ -33,7 +33,12 @@ import { rescoreAll } from './core/rules/rescore';
 import { parseRules } from './core/rules/schema';
 import { effectiveRules } from './core/rules/store';
 import { runScan } from './core/runner';
-import { getAllSettings, getSetting, seedDefaultSettings } from './core/settings/store';
+import {
+  getAllSettings,
+  getSetting,
+  seedDefaultSettings,
+  systemTimeZone,
+} from './core/settings/store';
 import { findSeedSource, parseSeedSources, type SeedSource } from './core/sources/seeds';
 import { syncSeedSources } from './core/sources/sync';
 import { zonedToUtc } from './core/time';
@@ -286,7 +291,7 @@ function rescoreDb(db: ReturnType<typeof openDatabase>): string {
   );
   const effective = effectiveRules(db, defaults);
   if (effective.error) console.error(effective.error);
-  seedDefaultSettings(db);
+  seedDefaultSettings(db, systemTimeZone());
   fillDerived(db);
   const settings = getAllSettings(db);
   const rules = compileRules(personalRules(effective.rules, settings));
@@ -352,7 +357,7 @@ async function remindDry(args: Args): Promise<number> {
   }
   try {
     migrate(db);
-    seedDefaultSettings(db);
+    seedDefaultSettings(db, systemTimeZone());
     const timeZone = getSetting(db, 'timezone');
     const now = args.now ? parseNow(args.now, timeZone) : new Date();
     const programs = parseSeedPrograms(

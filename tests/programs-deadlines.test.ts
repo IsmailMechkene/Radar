@@ -16,9 +16,8 @@ import { compileRules } from '../src/core/rules/engine';
 import { profileFromSettings } from '../src/core/rules/profile';
 import { rescoreAll } from '../src/core/rules/rescore';
 import { parseRules } from '../src/core/rules/schema';
-import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import { zonedParts } from '../src/core/time';
-import { tempDb } from './helpers';
+import { STUDENT_SETTINGS, tempDb } from './helpers';
 
 const TZ = 'Africa/Tunis';
 const NOW = new Date('2026-10-16T08:00:00.000Z');
@@ -96,7 +95,7 @@ describe('postingDeadline', () => {
 describe('deadlines and scoring in the database', () => {
   let t: ReturnType<typeof tempDb>;
   const rules = compileRules(parseRules(read('seeds/rules.json')));
-  const profile = profileFromSettings(DEFAULT_SETTINGS);
+  const profile = profileFromSettings(STUDENT_SETTINGS);
 
   beforeEach(() => {
     t = tempDb();

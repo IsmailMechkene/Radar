@@ -49,7 +49,7 @@ describe('scheduler', () => {
   beforeEach(() => {
     t = tempDb();
     migrate(t.db);
-    seedDefaultSettings(t.db);
+    seedDefaultSettings(t.db, 'Africa/Tunis');
     now = new Date('2026-11-15T08:00:00.000Z'); // 09:00 in Tunis
     scans = [];
     watched = 0;

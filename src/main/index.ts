@@ -34,7 +34,12 @@ import type { Rules } from '../core/rules/schema';
 import { effectiveRules } from '../core/rules/store';
 import { SCOPE_SETTING_KEYS, SCORING_SETTING_KEYS } from '../core/rules/profile';
 import { parseRules } from '../core/rules/schema';
-import { getAllSettings, getSetting, seedDefaultSettings } from '../core/settings/store';
+import {
+  getAllSettings,
+  getSetting,
+  seedDefaultSettings,
+  systemTimeZone,
+} from '../core/settings/store';
 import { parseSeedSources } from '../core/sources/seeds';
 import { syncSeedSources } from '../core/sources/sync';
 import { IPC_EVENTS, type WindowInfo } from '../shared/ipc';
@@ -650,7 +655,7 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
   let unregisterIpc: (() => void) | null = null;
   try {
     const result = migrate(database);
-    const seeded = seedDefaultSettings(database);
+    const seeded = seedDefaultSettings(database, systemTimeZone());
     console.log(
       `[radar] database ${dbPath} (encrypted) at schema v${result.to}` +
         (result.applied.length ? ` (applied ${result.applied.join(', ')})` : '') +

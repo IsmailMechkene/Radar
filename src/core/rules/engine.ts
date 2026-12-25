@@ -35,7 +35,7 @@ export interface ScoringProfile {
   rolesOfInterest: readonly string[];
   targetRegions: readonly string[];
   remotePreference: 'any' | 'onsite_only' | 'remote_only';
-  /** As the user wrote it (e.g. "15/20"); quoted in GPA flags, never converted. */
+  /** As the user wrote it (e.g. "15/20"), or empty; quoted in GPA flags, never converted. */
   gradeRaw: string;
 }
 
@@ -671,7 +671,10 @@ export function scoreOpportunity(
       gpaMatch[0].length,
     ).trim();
     checks.push(`GPA: ${quote(gpa)} asked`);
-    notes.push(`GPA requirement: ${quote(gpa)} requested. Your ${profile.gradeRaw} is unverified`);
+    const yours = profile.gradeRaw
+      ? `Your ${profile.gradeRaw} is unverified`
+      : 'Compare it with your own';
+    notes.push(`GPA requirement: ${quote(gpa)} requested. ${yours}`);
   }
   if (o.language === 'other') {
     checks.push('Language: posting not in English or French');

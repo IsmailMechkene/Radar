@@ -10,8 +10,9 @@ import { FIELDS, personalRules } from '../src/core/rules/personal';
 import { profileFromSettings } from '../src/core/rules/profile';
 import { parseRules } from '../src/core/rules/schema';
 import { outOfScope, yearsAsked, type SearchScope } from '../src/core/scope';
-import { DEFAULT_SETTINGS, type Settings } from '../src/core/settings/schema';
+import type { Settings } from '../src/core/settings/schema';
 import { defaultAvailability, toggled, withAvailability } from '../src/renderer/src/lib/search';
+import { STUDENT_SETTINGS } from './helpers';
 
 const NOW = new Date('2026-12-25T08:00:00.000Z');
 const names = (loc: string | null) => placesOf(loc).map((p) => p.name);
@@ -37,6 +38,8 @@ describe('places', () => {
   it('knows what a remote posting may call your area', () => {
     expect(homeTerms('Tunisia')).toEqual(expect.arrayContaining(['tunisia', 'africa', 'emea']));
     expect(homeTerms('Tunisia')).not.toContain('europe');
+    // Not answered yet: only what is open to everyone, never an empty term that matches all.
+    expect(homeTerms('')).toEqual(['worldwide', 'anywhere', 'global', 'globally']);
     expect(homeTerms('France')).toEqual(expect.arrayContaining(['france', 'europe']));
   });
 });
@@ -81,7 +84,7 @@ describe('the hard filter', () => {
 
 describe('your answers on top of the rules', () => {
   const seed = parseRules(JSON.parse(readFileSync(join(__dirname, '../seeds/rules.json'), 'utf8')));
-  const settings = (over: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...over });
+  const settings = (over: Partial<Settings>): Settings => ({ ...STUDENT_SETTINGS, ...over });
   const score = (title: string, location: string, over: Partial<Settings>) => {
     const s = settings(over);
     return scoreOpportunity(

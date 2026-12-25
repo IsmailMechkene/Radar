@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { REGIONS } from '../places';
 
-function isValidTimeZone(tz: string): boolean {
+export function isValidTimeZone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en', { timeZone: tz });
     return true;
@@ -46,7 +46,8 @@ export const settingsSchema = z.strictObject({
   experience: z.enum(['entry', 'mid', 'senior']),
   /** Your field; the role groups in the rules that count as yours. */
   fields: z.array(z.enum(['ai', 'software', 'cloud', 'data', 'web', 'security', 'embedded'])),
-  homeCountry: z.string().trim().min(1),
+  /** Empty until the first-launch question is answered. */
+  homeCountry: z.string().trim(),
   /** When you are free and for how long; null = the window in the rules. */
   availability: availabilitySchema.nullable(),
   // When the first-launch questions were answered; null shows them.
@@ -54,8 +55,8 @@ export const settingsSchema = z.strictObject({
   rolesOfInterest: z.array(z.string().trim().min(1)).min(1),
   targetRegions: z.array(z.enum(REGIONS)),
   remotePreference: z.enum(['any', 'onsite_only', 'remote_only']),
-  // Raw grade text as the user wrote it; never converted to another scale.
-  grade: z.strictObject({ raw: z.string().trim().min(1), unverified: z.boolean() }),
+  // Raw grade text as the user wrote it; never converted to another scale. Empty = not given.
+  grade: z.strictObject({ raw: z.string().trim(), unverified: z.boolean() }),
   quietHours: z.strictObject({ enabled: z.boolean(), start: hhmm, end: hhmm }),
   // New-match alerts after scans: Strong matches, Strong and Possible, one summary a day, or none.
   matchAlerts: z.enum(['apply', 'apply_maybe', 'daily', 'off']),
@@ -88,12 +89,14 @@ export type Settings = z.output<typeof settingsSchema>;
 export const settingKeySchema = settingsSchema.keyof();
 export type SettingKey = z.output<typeof settingKeySchema>;
 
+/** Nothing personal here: every new user starts with these. */
 export const DEFAULT_SETTINGS: Settings = {
-  timezone: 'Africa/Tunis',
+  // Replaced by the computer's own when settings are seeded (`systemTimeZone`).
+  timezone: 'UTC',
   searchMode: 'internships',
   experience: 'entry',
   fields: ['ai', 'software', 'cloud'],
-  homeCountry: 'Tunisia',
+  homeCountry: '',
   availability: null,
   onboardedAt: null,
   rolesOfInterest: [
@@ -104,7 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ],
   targetRegions: [...REGIONS],
   remotePreference: 'any',
-  grade: { raw: '15/20', unverified: true },
+  grade: { raw: '', unverified: true },
   quietHours: { enabled: true, start: '22:00', end: '08:00' },
   matchAlerts: 'apply',
   matchDigestAt: null,
@@ -124,7 +127,7 @@ export const searchAnswersSchema = z.strictObject({
   searchMode: settingsSchema.shape.searchMode,
   experience: settingsSchema.shape.experience,
   fields: settingsSchema.shape.fields.min(1, 'choose at least one field'),
-  homeCountry: settingsSchema.shape.homeCountry,
+  homeCountry: settingsSchema.shape.homeCountry.min(1, 'choose where you live'),
   availability: settingsSchema.shape.availability,
   targetRegions: settingsSchema.shape.targetRegions.min(1, 'choose at least one region'),
   remotePreference: settingsSchema.shape.remotePreference,

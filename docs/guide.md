@@ -10,7 +10,7 @@ The first launch asks a few short questions, and **Settings → Search** changes
 - **Internships, jobs or both.** Looking for internships, regular jobs are not stored at all.
 - **Experience** (for jobs): up to 2 years, up to 5, or any. A posting above it (senior, staff,
   "5+ years") is never stored or scored.
-- **Field, home country, regions, workplace, and when you are free and for how long.**
+- **Field, where you live, regions, workplace, and when you are free and for how long.**
 
 After a change Radar re-scores what it has, removes stored postings that no longer fit and scans
 again. Anything you starred, dismissed, reviewed or put in the pipeline is kept. Before the first

@@ -238,6 +238,7 @@ export const placeByName = (name: string): Place | undefined => BY_NAME.get(name
 /** What a remote posting may say that is open to someone living in `country`. */
 export function homeTerms(country: string): string[] {
   const p = BY_NAME.get(country);
+  if (!country) return [...EVERYWHERE];
   if (!p) return [fold(country), ...EVERYWHERE];
   return [...p.terms, ...(p.eea ? EU_AREA : (p.area ?? [])), ...EVERYWHERE];
 }

@@ -14,11 +14,10 @@ import { addOpportunitiesToPipeline } from '../src/core/db/pipeline';
 import { insertSource } from '../src/core/db/sources';
 import { fillDerived } from '../src/core/derived';
 import { getAllSettings, saveSearchAnswers, seedDefaultSettings } from '../src/core/settings/store';
-import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import type { SeedSource } from '../src/core/sources/seeds';
 import { syncSeedSources } from '../src/core/sources/sync';
 import { answersFrom } from '../src/renderer/src/lib/search';
-import { tempDb } from './helpers';
+import { STUDENT_SETTINGS, tempDb } from './helpers';
 
 const NOW = new Date('2026-12-25T08:00:00.000Z');
 const inDays = (d: number) => new Date(NOW.getTime() + d * 86_400_000).toISOString();
@@ -153,7 +152,11 @@ describe('the search in the database', () => {
   });
 
   it('saves the answers together and marks the questions as answered', () => {
-    const answers = answersFrom(DEFAULT_SETTINGS);
+    const answers = answersFrom(STUDENT_SETTINGS);
+    expect(() => saveSearchAnswers(t.db, { ...answers, homeCountry: '' }, NOW)).toThrow(
+      'choose where you live',
+    );
+    expect(getAllSettings(t.db).onboardedAt).toBeNull();
     const saved = saveSearchAnswers(
       t.db,
       { ...answers, searchMode: 'both', fields: ['security'] },

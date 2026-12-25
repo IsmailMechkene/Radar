@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3-multiple-ciphers';
 import {
   DEFAULT_SETTINGS,
+  isValidTimeZone,
   settingKeySchema,
   searchAnswersSchema,
   settingsSchema,
@@ -11,12 +12,25 @@ import {
 
 const KEYS = settingKeySchema.options;
 
-/** Inserts defaults for keys that have no row yet. Returns the keys that were seeded. */
-export function seedDefaultSettings(db: Database.Database): SettingKey[] {
+/** The computer's time zone, or UTC when it has none that can be used. */
+export function systemTimeZone(): string {
+  const tz = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return tz && isValidTimeZone(tz) ? tz : DEFAULT_SETTINGS.timezone;
+}
+
+/**
+ * Inserts defaults for keys that have no row yet; `timezone` is the one a new database starts with.
+ * Returns the keys that were seeded.
+ */
+export function seedDefaultSettings(
+  db: Database.Database,
+  timezone: string = DEFAULT_SETTINGS.timezone,
+): SettingKey[] {
+  const defaults: Settings = { ...DEFAULT_SETTINGS, timezone };
   const insert = db.prepare('INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)');
   return db
     .transaction(() =>
-      KEYS.filter((key) => insert.run(key, JSON.stringify(DEFAULT_SETTINGS[key])).changes > 0),
+      KEYS.filter((key) => insert.run(key, JSON.stringify(defaults[key])).changes > 0),
     )
     .immediate();
 }

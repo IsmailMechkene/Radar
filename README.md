@@ -48,7 +48,7 @@ Rules page with a live preview of your own list.
 
 ## Install
 
-1. Download `Radar-Setup-0.1.0.exe` from the
+1. Download `Radar-Setup-<version>.exe` from the
    [latest release](https://github.com/IsmailMechkene/Radar/releases/latest).
 2. Run it. The installer is not signed, so Windows may show a blue warning: click **More info**, then
    **Run anyway**. It needs no administrator rights.
@@ -70,8 +70,8 @@ Radar is an early version, built by a student for their own search.
   embedded and robotics.
 - It does not read LinkedIn, Indeed or Glassdoor, because their terms do not allow it.
 - A score is a guide, not legal advice. Check the visa rules and the posting before you apply.
-- The starting rules fit a student from Tunisia. Look through **Settings** and **Rules** once: the
-  grade, skills and country list there are meant to be changed.
+- The starting rules were written for one software student: the skills, the languages (English, French
+  and Arabic) and how easy each country is. Look through **Rules** once and make them yours.
 
 ## Privacy
 

@@ -6,6 +6,7 @@ import {
   getAllSettings,
   getSetting,
   seedDefaultSettings,
+  systemTimeZone,
   setSetting,
 } from '../src/core/settings/store';
 import { tempDb } from './helpers';
@@ -32,11 +33,21 @@ describe('settings store', () => {
 
   it('has the expected defaults', () => {
     seedDefaultSettings(t.db);
-    expect(getSetting(t.db, 'timezone')).toBe('Africa/Tunis');
+    expect(getSetting(t.db, 'timezone')).toBe('UTC');
     expect(getSetting(t.db, 'searchMode')).toBe('internships');
-    expect(getSetting(t.db, 'grade')).toEqual({ raw: '15/20', unverified: true });
+    // Nothing about any one person.
+    expect(getSetting(t.db, 'homeCountry')).toBe('');
+    expect(getSetting(t.db, 'grade')).toEqual({ raw: '', unverified: true });
     expect(getSetting(t.db, 'autostart')).toBe(false);
     expect(getSetting(t.db, 'scanIntervalHours')).toBe(6);
+  });
+
+  it('starts a new database in the time zone of the computer and keeps a stored one', () => {
+    expect(() => new Intl.DateTimeFormat('en', { timeZone: systemTimeZone() })).not.toThrow();
+    seedDefaultSettings(t.db, 'Asia/Dubai');
+    expect(getSetting(t.db, 'timezone')).toBe('Asia/Dubai');
+    seedDefaultSettings(t.db, 'Europe/Paris');
+    expect(getSetting(t.db, 'timezone')).toBe('Asia/Dubai');
   });
 
   it('rejects invalid values with zod and leaves the stored value unchanged', () => {

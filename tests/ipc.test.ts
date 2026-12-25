@@ -57,7 +57,7 @@ describe('IPC handlers', () => {
   beforeEach(() => {
     t = tempDb();
     migrate(t.db);
-    seedDefaultSettings(t.db);
+    seedDefaultSettings(t.db, 'Africa/Tunis');
     handlers = new Map();
     applyAutostart = vi.fn<(enabled: boolean) => void>();
     applyTheme = vi.fn<(theme: ThemePreference) => void>();

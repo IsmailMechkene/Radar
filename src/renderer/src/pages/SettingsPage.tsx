@@ -379,14 +379,16 @@ export function SettingsPage({ isPackaged }: { isPackaged: boolean }) {
           title="Grade"
           description="Stored exactly as written, never converted to another scale"
         >
-          <Badge tone="expected" strong icon={CircleDashed}>
-            Unverified
-          </Badge>
+          {settings.grade.raw && (
+            <Badge tone="expected" strong icon={CircleDashed}>
+              Unverified
+            </Badge>
+          )}
           <CommitInput
             label="Grade"
+            placeholder="Not set"
             value={settings.grade.raw}
             className="w-20 text-center"
-            validate={(v) => v.trim().length > 0}
             onCommit={(v) => set('grade', { raw: v.trim(), unverified: true })}
           />
         </GroupedRow>

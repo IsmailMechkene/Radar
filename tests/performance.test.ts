@@ -22,10 +22,9 @@ import { compileRules } from '../src/core/rules/engine';
 import { profileFromSettings } from '../src/core/rules/profile';
 import { rescoreAll, rescoreAllAsync } from '../src/core/rules/rescore';
 import { parseRules } from '../src/core/rules/schema';
-import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import { seedDefaultSettings } from '../src/core/settings/store';
 import { runPass, runPassAsync } from '../src/core/passes';
-import { openItems, tempDb } from './helpers';
+import { openItems, STUDENT_SETTINGS, tempDb } from './helpers';
 
 const NOW = new Date('2026-10-16T08:00:00.000Z');
 
@@ -142,7 +141,7 @@ describe('chunked re-scoring and deadline reading', () => {
   const rules = compileRules(
     parseRules(JSON.parse(readFileSync(join(__dirname, '..', 'seeds/rules.json'), 'utf8'))),
   );
-  const profile = profileFromSettings(DEFAULT_SETTINGS);
+  const profile = profileFromSettings(STUDENT_SETTINGS);
   const N = CHUNK_SIZE * 2 + 1; // three chunks, the last one a single row
 
   beforeEach(() => {
@@ -221,7 +220,7 @@ describe('incremental passes after a scan', () => {
     JSON.parse(readFileSync(join(__dirname, '..', 'seeds/rules.json'), 'utf8')),
   );
   const rules = compileRules(raw);
-  const profile = profileFromSettings(DEFAULT_SETTINGS);
+  const profile = profileFromSettings(STUDENT_SETTINGS);
   const TZ = 'Europe/Paris';
   let source = 0;
 
