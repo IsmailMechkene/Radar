@@ -1,9 +1,9 @@
-// Fit cut-offs (SPEC section 6), chosen on the Rules page by one Strictness switch. A posting
-// that passed every gate is Apply from `apply`, Maybe from `maybe`, else Skip.
+// Where Strong and Possible start on the score (SPEC section 6), chosen by one switch in the
+// advanced rules. The label is always the band the score falls in.
 import type { Strictness } from './schema';
 
 export const STRICTNESS: Record<Strictness, { apply: number; maybe: number }> = {
-  relaxed: { apply: 50, maybe: 30 },
-  normal: { apply: 60, maybe: 35 },
-  strict: { apply: 70, maybe: 45 },
+  relaxed: { apply: 60, maybe: 35 },
+  normal: { apply: 70, maybe: 45 },
+  strict: { apply: 80, maybe: 55 },
 };

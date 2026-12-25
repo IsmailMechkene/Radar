@@ -1,14 +1,18 @@
 // Rules engine (SPEC section 6), rules version 3: plain, explainable rules; no LLM. Pure: pass
-// rules, profile and clock. Three questions, answered separately:
-// 1. Can you apply? Gates (when, length, where you can work) and the out lists put a posting out
-//    with one reason; checks hold Apply at Maybe until you have looked.
-// 2. Do you want it? Fit out of 100: role 45, skills 25, company 10, perks 10, preference 10.
-// 3. Verdict: out -> Skip; fit >= Apply cut-off -> Apply (Maybe while a check holds it or the
-//    title names none of your roles); fit >= Maybe cut-off -> Maybe; else Skip.
+// rules, profile and clock. Two steps:
+// 1. Hard filters: outside your search (type, level, field, region, workplace, language, work
+//    authorization) is out, with one reason and no score.
+// 2. One score out of 100 (FIT_MAX) from role, where you can work, dates and length (or the
+//    experience a job asks), skills and extras. The label is a band of that score, so the two
+//    can never disagree; something you must check first keeps the score just under Strong.
 import { wordRegExp } from '../adapters/normalize';
 import type { OpportunityRow, ScoreBreakdown, ScoreSignal } from '../db/schemas';
 import type { Access, RoleLevel, Rules } from './schema';
+import { PLACES, placesOf } from '../places';
+import { levelAsked, outOfScope, STUDENT_TYPES, type Experience, type SearchMode } from '../scope';
+import { fold } from '../text';
 import { STRICTNESS } from './thresholds';
+import { NO_RELOCATION, visaStance } from './visa';
 import { monthIndex, monthLabel, periodFits, readLengths, readPeriods } from './when';
 
 export type ScoringInput = Pick<
@@ -26,25 +30,22 @@ export type ScoringInput = Pick<
 >;
 
 export interface ScoringProfile {
-  searchMode: 'internships' | 'all';
+  searchMode: SearchMode;
+  experience: Experience;
   rolesOfInterest: readonly string[];
   targetRegions: readonly string[];
-  remotePreference: 'onsite_preferred' | 'remote_preferred' | 'onsite_only' | 'remote_only' | 'any';
+  remotePreference: 'any' | 'onsite_only' | 'remote_only';
   /** As the user wrote it (e.g. "15/20"); quoted in GPA flags, never converted. */
   gradeRaw: string;
 }
 
 export interface ScoreResult {
-  score: number;
+  /** null when a hard filter put it out: there is nothing to rate. */
+  score: number | null;
   verdict: 'apply' | 'maybe' | 'needs_review' | 'skip';
   breakdown: ScoreBreakdown;
   /** One flag per line, "Label: detail" (drawer format). Null when nothing to flag. */
   eligibilityNotes: string | null;
-}
-
-/** Lowercase, accents removed, typographic apostrophes straightened: "Développeur" -> "developpeur". */
-export function fold(s: string): string {
-  return s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").toLowerCase();
 }
 
 /**
@@ -180,14 +181,52 @@ const ENGINEERING_NOUNS = matcher([
   'entwickler',
 ]);
 
-/** Fit budget (out of 100). */
-export const FIT_MAX = { role: 45, skills: 25, company: 10, perks: 10, preference: 10 } as const;
-export const ROLE_POINTS: Record<RoleLevel, number> = { top: 45, good: 35, some: 20 };
-/** Your roles from Settings. */
+/** Your role words are the same for every posting: build each matcher once. */
+const roleMatchers = new Map<string, Matcher>();
+function roleMatcher(role: string): Matcher {
+  let m = roleMatchers.get(role);
+  if (!m) roleMatchers.set(role, (m = matcher([role])));
+  return m;
+}
+
+/** Fit budget (out of 100). A regular job has `experience` where an internship has when + length. */
+export const FIT_MAX = {
+  role: 30,
+  access: 25,
+  when: 12,
+  length: 8,
+  experience: 20,
+  skills: 15,
+  extras: 10,
+} as const;
+export const ROLE_POINTS: Record<RoleLevel, number> = { top: 30, good: 26, some: 12 };
+/** Your own role words. */
 const YOUR_ROLE_LEVEL: RoleLevel = 'good';
-export const PERK_POINTS = { visa: 10, paid: 5 } as const;
+export const EXTRA_POINTS = { watchlist: 5, visa: 5, paid: 3 } as const;
+/** Can you work there: open to you, relocation help, remote without a stated limit, visa needed, unknown, hard. */
+export const ACCESS_POINTS = {
+  open: 25,
+  relocation: 20,
+  remoteUnstated: 18,
+  visaNeeded: 16,
+  unknown: 12,
+  unclear: 8,
+  hard: 4,
+} as const;
+const NOT_STATED = { when: 8, length: 6, experience: 14, skills: 6 } as const;
 /** Coverage is counted out of at least this many tools, so one listed tool is not "100%". */
 const MIN_LISTED_TOOLS = 3;
+/** Older postings that state no fitting date may be dead. */
+const STALE_DAYS = 365;
+
+/** Title words about seniority: for regular jobs the experience choice decides instead. */
+const SENIORITY = new Set(
+  `senior sr staff principal lead manager director head of vp vice president chief 5+ years
+   new grad new graduate`
+    .split(/\n/)
+    .flatMap((l) => [l.trim(), ...l.trim().split(' ')])
+    .concat(['head of', 'vice president', '5+ years', 'new grad', 'new graduate']),
+);
 
 export interface CompiledRules {
   rules: Rules;
@@ -195,11 +234,13 @@ export interface CompiledRules {
   role: { label: string; level: RoleLevel; m: Matcher }[];
   skills: Matcher;
   tech: Matcher;
-  regions: Map<string, Matcher>;
+  /** Relocation help and the like, which is not yet a visa. */
+  relocation: Matcher;
   visa: Matcher;
   paid: Matcher;
   watchlist: Set<string>;
   titleWords: Matcher;
+  jobTitleWords: Matcher;
   allowedInStudentTitles: Set<string>;
   otherRoles: Matcher;
   lock: Matcher;
@@ -209,19 +250,27 @@ export interface CompiledRules {
   home: RegExp | null;
   homeM: Matcher;
   places: RegExp | null;
+  /** Best access first, so a posting in Paris and New York counts as Paris. */
   countries: { name: string; access: Access; note: string; m: Matcher }[];
   /** Month indexes. */
   when: { from: number; to: number; minMonths: number; maxMonths: number };
 }
 
+const WORLDWIDE = /worldwide|world wide|anywhere|global|international/;
+const NAMES_VISA = /visa|sponsor|permit/i;
+const ACCESS_RANK: Record<Access, number> = { easy: 0, possible: 1, hard: 2 };
+
 /** Builds the matchers once; reuse the result for every posting. */
 export function compileRules(rules: Rules): CompiledRules {
   const homeTerms = new Set(rules.access.home.map(fold));
   const placeTerms = [
-    ...Object.entries(rules.regions)
-      .filter(([name]) => fold(name) !== 'remote')
-      .flatMap(([, t]) => t),
-    ...rules.access.countries.flatMap((c) => c.terms),
+    ...new Set([
+      ...Object.entries(rules.regions)
+        .filter(([name]) => fold(name) !== 'remote')
+        .flatMap(([, t]) => t),
+      ...rules.access.countries.flatMap((c) => c.terms),
+      ...PLACES.flatMap((p) => p.terms),
+    ]),
   ].filter((t) => !homeTerms.has(fold(t)));
   return {
     rules,
@@ -230,11 +279,12 @@ export function compileRules(rules: Rules): CompiledRules {
       .map((g) => ({ label: g.label, level: g.level, m: matcher(g.terms) })),
     skills: matcher(rules.skills.terms),
     tech: matcher(rules.skills.tech),
-    regions: new Map(Object.entries(rules.regions).map(([name, t]) => [fold(name), matcher(t)])),
-    visa: matcher(rules.perks.visa),
+    relocation: matcher(rules.perks.visa.filter((t) => !NAMES_VISA.test(t))),
+    visa: matcher(rules.perks.visa.filter((t) => NAMES_VISA.test(t))),
     paid: matcher(rules.perks.paid),
     watchlist: new Set(rules.watchlist.map(fold)),
     titleWords: matcher(rules.out.titleWords),
+    jobTitleWords: matcher(rules.out.titleWords.filter((w) => !SENIORITY.has(fold(w)))),
     allowedInStudentTitles: new Set(rules.out.allowedInStudentTitles.map(fold)),
     otherRoles: matcher(rules.out.otherRoles),
     lock: matcher(rules.out.workAuth),
@@ -244,7 +294,9 @@ export function compileRules(rules: Rules): CompiledRules {
     home: anchored(rules.access.home),
     homeM: matcher(rules.access.home),
     places: anchored(placeTerms),
-    countries: rules.access.countries.map((c) => ({ ...c, m: matcher(c.terms) })),
+    countries: [...rules.access.countries]
+      .sort((a, b) => ACCESS_RANK[a.access] - ACCESS_RANK[b.access])
+      .map((c) => ({ ...c, m: matcher(c.terms) })),
     when: {
       from: monthIndex(rules.when.from),
       to: monthIndex(rules.when.to),
@@ -260,34 +312,20 @@ const REMOTE_LABEL = {
   onsite: 'on-site',
   unknown: 'workplace not stated',
 };
-const WORKPLACE_FIT: Record<ScoringProfile['remotePreference'], Record<string, number>> = {
-  onsite_preferred: { onsite: 1, hybrid: 1, remote: 2 / 3, unknown: 0 },
-  remote_preferred: { remote: 1, hybrid: 2 / 3, onsite: 0, unknown: 0 },
-  onsite_only: { onsite: 1, hybrid: 1, remote: 0, unknown: 0 },
-  remote_only: { remote: 1, hybrid: 0, onsite: 0, unknown: 0 },
-  any: { remote: 1, hybrid: 1, onsite: 1, unknown: 1 },
-};
 
 const quote = (s: string) => `“${s}”`;
 const months = (n: number) => (n === 1 ? '1 month' : `${n} months`);
 const span = (from: number, to: number) =>
   from === to ? monthLabel(from) : `${monthLabel(from).split(' ')[0]}–${monthLabel(to)}`;
 
-type GateState = 'yes' | 'unclear' | 'no';
-interface Gate {
-  id: 'when' | 'length' | 'access';
-  label: string;
-  state: GateState;
-  detail: string;
-  /** Few words for the summary line when the gate is a clear yes. */
-  short?: string;
-}
+type State = 'yes' | 'unclear' | 'no';
 interface Part {
   id: keyof typeof FIT_MAX;
   label: string;
   points: number;
   detail: string;
-  /** Few words for the summary line when the part gives points. */
+  state?: State;
+  /** Few words for the summary line when the part speaks for the posting. */
   short: string | null;
 }
 
@@ -306,6 +344,71 @@ function remoteLimit(text: string, c: CompiledRules): { home: boolean; place: st
   return found;
 }
 
+const PHD = /^(?:phd|ph\.d\.?|doctoral|doctorate)$/;
+const BELOW_PHD =
+  /(?<!\p{L})(?:masters?|master's|msc|ms|meng|bachelors?|bachelor's|bs|bsc|undergrad\w*)(?!\p{L})/u;
+
+/** "… from a university in Canada": where the school has to be. */
+const SCHOOL_IN =
+  /(?:universit(?:y|ies)|colleges?|schools?|institutions?)[ ,]+(?:(?:located|based)[ ]+)?(?:in|within)[ ]+(?:the[ ]+)?/gu;
+const STUDYING = /enrolled|enrolment|pursuing|studying|students? (?:at|from|in)/;
+
+/** Work authorization or a school the user cannot have; the phrase that says so, or null. */
+function shutOut(description: string, c: CompiledRules): string | null {
+  const listed = c.lock.find(description);
+  if (listed) return listed;
+  const f = fold(description);
+  const stance = visaStance(f);
+  if (stance?.kind === 'no') {
+    return originalSpan(description, f, stance.index, stance.length).trim();
+  }
+  for (const m of f.matchAll(SCHOOL_IN)) {
+    const end = m.index + m[0].length;
+    const rest = f.slice(end, end + 40);
+    if (c.home?.test(rest)) continue;
+    const place = c.places?.exec(rest);
+    const sentence = f
+      .slice(Math.max(0, m.index - 140), m.index)
+      .split(/[.\n]/)
+      .pop()!;
+    if (place && STUDYING.test(sentence)) {
+      return originalSpan(description, f, m.index, m[0].length + place[0].length).trim();
+    }
+  }
+  return null;
+}
+
+/** Regions the user searches; a posting whose every known country is elsewhere is out. */
+function outsideRegions(
+  o: ScoringInput,
+  c: CompiledRules,
+  wanted: readonly string[],
+): string | null {
+  if (!o.location || o.remote_type === 'remote') return null;
+  const places = placesOf(o.location);
+  if (!places.length || c.homeM.find(o.location)) return null;
+  if (places.some((p) => wanted.includes(p.region))) return null;
+  return `${places.map((p) => p.name).join(', ')}: not where you search`;
+}
+
+function outResult(outs: string[], notes: string[]): ScoreResult {
+  return {
+    score: null,
+    verdict: 'skip',
+    breakdown: {
+      version: 3,
+      summary: `Out: ${outs[0]}`,
+      signals: outs.map((detail) => ({ id: 'out', kind: 'out', label: 'Out', detail, points: 0 })),
+    },
+    eligibilityNotes: notes.length ? notes.join('\n') : null,
+  };
+}
+
+/**
+ * One posting against your search. Out (a hard filter): no score at all. Otherwise one score out
+ * of 100 that also decides the label: `apply` (Strong) and `maybe` (Possible) are bands of the
+ * score, and something you must check first keeps the score under Strong.
+ */
 export function scoreOpportunity(
   o: ScoringInput,
   c: CompiledRules,
@@ -314,26 +417,47 @@ export function scoreOpportunity(
 ): ScoreResult {
   const r = c.rules;
   const title = o.title;
+  const studentType = STUDENT_TYPES.has(o.opportunity_type);
+
+  // --- Out, cheapest first: these need only the title and the place ---
+  const scope = outOfScope(o, { mode: profile.searchMode, experience: profile.experience });
+  if (scope) return outResult([scope], []);
+  const found = (studentType ? c.titleWords : c.jobTitleWords).find(title);
+  // "Internship, Masters or PhD" takes master's students too.
+  const word = found && PHD.test(fold(found)) && BELOW_PHD.test(fold(title)) ? null : found;
+  const managerWord = studentType && word && c.allowedInStudentTitles.has(fold(word)) ? word : null;
+  if (word && !managerWord) return outResult([`${quote(word)} in title`], []);
+  const other = c.otherRoles.find(title);
+  if (other && !ENGINEERING_NOUNS.find(title)) {
+    return outResult([`${quote(other)} role, not engineering`], []);
+  }
+  if (
+    (profile.remotePreference === 'remote_only' &&
+      (o.remote_type === 'onsite' || o.remote_type === 'hybrid')) ||
+    (profile.remotePreference === 'onsite_only' && o.remote_type === 'remote')
+  ) {
+    return outResult([`${REMOTE_LABEL[o.remote_type]}, not the workplace you search`], []);
+  }
+  const elsewhere = outsideRegions(o, c, profile.targetRegions);
+  if (elsewhere) return outResult([elsewhere], []);
+  if (o.deadline_at && new Date(o.deadline_at).getTime() < now.getTime()) {
+    return outResult(['Deadline passed'], []);
+  }
+
   const description = o.description ?? '';
   const text = `${title}\n${description}`;
   const foldedText = fold(text);
   const quoteAt = (index: number, length: number) =>
     quote(originalSpan(text, foldedText, index, length).trim());
-  const studentType = r.out.studentTypes.includes(o.opportunity_type);
+  const loc = o.location ?? '';
+  const remote = o.remote_type === 'remote';
+  const atHome = !remote && c.homeM.find(loc) !== null;
   const outs: string[] = [];
+  /** What keeps the score under Strong until you have checked it. */
   const checks: string[] = [];
   const notes: string[] = [];
 
-  // --- Out lists ---
-  const word = c.titleWords.find(title);
-  const managerWord = studentType && word && c.allowedInStudentTitles.has(fold(word)) ? word : null;
-  if (word && !managerWord) outs.push(`${quote(word)} in title`);
-  const other = c.otherRoles.find(title);
-  if (other && !ENGINEERING_NOUNS.find(title)) outs.push(`${quote(other)} role, not engineering`);
-  if (profile.searchMode === 'internships' && !studentType) {
-    outs.push('Not an internship (search mode: internships only)');
-  }
-  const lock = c.lock.find(description);
+  const lock = atHome ? null : shutOut(description, c);
   if (lock) {
     outs.push(`Work authorization: ${quote(lock)}`);
     notes.push(`Work authorization: ${quote(lock)} excludes you`);
@@ -343,156 +467,200 @@ export function scoreOpportunity(
     outs.push(`Language: ${quote(langReq)} required`);
     notes.push(`Language: ${quote(langReq)}`);
   }
-  if (
-    (profile.remotePreference === 'remote_only' &&
-      (o.remote_type === 'onsite' || o.remote_type === 'hybrid')) ||
-    (profile.remotePreference === 'onsite_only' && o.remote_type === 'remote')
-  ) {
-    outs.push(
-      `${REMOTE_LABEL[o.remote_type]} (you want ${profile.remotePreference.replace('_', ' ')})`,
-    );
-  }
-  if (o.deadline_at && new Date(o.deadline_at).getTime() < now.getTime()) {
-    outs.push('Deadline passed');
-  }
 
-  // --- Gate: when ---
-  const w = c.when;
-  const window = span(w.from, w.to);
-  const periods = readPeriods(title, description, w.minMonths);
-  let whenGate: Gate;
-  const fitting = periods.find((p) => periodFits(p, w.from, w.to, w.minMonths));
-  if (!periods.length) {
-    whenGate = { id: 'when', label: 'When', state: 'unclear', detail: 'No dates stated' };
-  } else if (fitting?.yearOnly) {
-    whenGate = {
-      id: 'when',
-      label: 'When',
-      state: 'unclear',
-      detail: `${quoteAt(fitting.index, fitting.length)} in title, no months stated`,
-    };
-  } else if (fitting) {
-    const q = quoteAt(fitting.index, fitting.length);
-    whenGate = {
-      id: 'when',
-      label: 'When',
-      state: 'yes',
-      detail: `${q} (${span(fitting.from, fitting.to)}) fits ${window}`,
-      short: q.slice(1, -1),
-    };
-  } else {
-    const p = periods[0]!;
-    const detail = `${quoteAt(p.index, p.length)} (${span(p.from, p.to)}), you are free ${window}`;
-    whenGate = { id: 'when', label: 'When', state: 'no', detail };
-    // An internship is never put out for its dates: it waits at Maybe for you to decide.
-    if (studentType) {
-      checks.push(`When: ${detail}`);
-      notes.push(`When: ${detail}`);
-    } else outs.push(`When: ${detail}`);
-  }
-
-  // --- Gate: length (a PFE is as long as your school says, so it is not checked) ---
-  let lengthGate: Gate;
-  const stay =
-    w.minMonths === w.maxMonths ? months(w.maxMonths) : `${w.minMonths}–${months(w.maxMonths)}`;
-  if (o.opportunity_type === 'pfe') {
-    lengthGate = {
-      id: 'length',
-      label: 'Length',
-      state: 'unclear',
-      detail: 'A PFE: length not checked',
-    };
-  } else {
-    const lengths = readLengths(title, description);
-    const ok = lengths.find((l) => l.min <= w.maxMonths);
-    if (!lengths.length) {
-      lengthGate = { id: 'length', label: 'Length', state: 'unclear', detail: 'No length stated' };
-    } else if (ok) {
-      lengthGate = {
-        id: 'length',
-        label: 'Length',
-        state: 'yes',
-        detail: `${quoteAt(ok.index, ok.length)}, you can stay ${stay}`,
-      };
-    } else {
-      const l = lengths[0]!;
-      const detail = `${quoteAt(l.index, l.length)}, you can stay up to ${months(w.maxMonths)}`;
-      lengthGate = { id: 'length', label: 'Length', state: 'no', detail };
-      // Same for its length (most French stages run 4 to 6 months).
-      if (studentType) {
-        checks.push(`Length: ${detail}`);
-        notes.push(`Length: ${detail}`);
-      } else outs.push(`Length: ${detail}`);
-    }
-  }
-
-  // --- Gate: can you work there ---
-  const visa = c.visa.find(description);
+  // --- Can you work there ---
+  const f = fold(description);
+  const stance = visaStance(f);
+  const said = stance && originalSpan(description, f, stance.index, stance.length).trim();
+  // The words of the rules alone count only where no sentence says more.
+  const visa = stance ? (stance.kind === 'yes' ? said : null) : c.visa.find(description);
+  const visaMaybe = stance?.kind === 'maybe' ? said : null;
+  const relocation = NO_RELOCATION.test(f) ? null : c.relocation.find(description);
   const amb = lock ? null : c.ambiguous.find(description);
-  let accessGate: Gate;
-  const gate = (state: GateState, detail: string): Gate => ({
+  const access = (state: State, points: number, detail: string, short?: string): Part => ({
     id: 'access',
     label: 'Work there',
     state,
+    points,
     detail,
+    short: short ?? null,
   });
-  if (lock) {
-    accessGate = gate('no', `${quote(lock)}`);
-  } else if (o.remote_type === 'remote') {
-    const limit = remoteLimit(`${o.location ?? ''}\n${text}`, c);
+  const mayExclude = (phrase: string) => {
+    checks.push(`Work authorization: ${quote(phrase)}`);
+    notes.push(`Work authorization: ${quote(phrase)} may exclude you`);
+    return access('unclear', ACCESS_POINTS.unclear, quote(phrase));
+  };
+  // "Los Altos, CA" names no country the rules' own words find; the places table does.
+  // "In-Office" names no place at all; the title may ("… Intern - Austin, TX").
+  const inLocation = placesOf(o.location);
+  const places = inLocation.length ? inLocation : placesOf(title);
+  const ruled =
+    c.countries.find((k) => k.m.find(loc)) ??
+    c.countries.find((k) => places.some((p) => p.name === k.name));
+  // Countries the rules do not list still count as "visa needed" when Radar knows them.
+  const known = ruled ? null : places[0];
+  const country =
+    ruled ??
+    (known && {
+      name: known.name,
+      access: 'possible' as const,
+      note: 'You need a visa or work permit there; check the employer helps',
+    });
+  let accessPart: Part;
+  if (remote) {
+    // "Remote (Spain, Portugal)": the countries a job board lists as allowed.
+    const list = /^remote \((.+)\)$/i.exec(loc)?.[1];
+    const limit = list
+      ? c.homeM.find(list)
+        ? { home: true, place: c.homeM.find(list)! }
+        : { home: false, place: list.length > 60 ? `${list.slice(0, 57)}…` : list }
+      : remoteLimit(`${loc}\n${text}`, c);
     if (limit && !limit.home && !visa) {
-      const detail = `Remote only from ${quote(limit.place)}, not where you live`;
-      accessGate = gate('no', detail);
-      outs.push(`Work there: ${detail}`);
+      outs.push(`Remote only from ${quote(limit.place)}, not where you live`);
       notes.push(`Work there: remote only from ${quote(limit.place)}`);
-    } else if (amb) {
-      accessGate = gate('unclear', `${quote(amb)}`);
-      checks.push(`Work authorization: ${quote(amb)}`);
-      notes.push(`Work authorization: ${quote(amb)} may exclude you`);
-    } else if (limit?.home) {
-      accessGate = gate('yes', `Remote from ${quote(limit.place)}, open to you`);
+      accessPart = access('no', 0, `Remote only from ${quote(limit.place)}`);
+    } else if (amb) accessPart = mayExclude(amb);
+    else if (limit?.home) {
+      const detail = `Remote from ${quote(limit.place)}, open to you`;
+      accessPart = access('yes', ACCESS_POINTS.open, detail, 'remote, open to you');
     } else if (visa) {
-      accessGate = gate('yes', `Remote, and visa help: ${quote(visa)}`);
+      accessPart = access('yes', ACCESS_POINTS.open, `Remote, and visa help: ${quote(visa)}`);
+    } else if (country?.access === 'hard' && !WORLDWIDE.test(fold(loc))) {
+      // "Remote" listed under San Francisco usually means remote within that country.
+      const ask = `listed for ${country.name}, ask whether you can work from where you live`;
+      checks.push(`Remote: ${ask}`);
+      notes.push(`Work there: remote, ${ask}`);
+      accessPart = access('unclear', ACCESS_POINTS.unclear, `Remote, ${ask}`);
     } else {
-      accessGate = gate('unclear', 'Remote, no country limit stated');
+      const detail = 'Remote, no country limit stated';
+      accessPart = access('unclear', ACCESS_POINTS.remoteUnstated, detail, 'remote');
     }
   } else {
-    const loc = o.location ?? '';
-    const atHome = c.homeM.find(loc);
-    const country = c.countries.find((k) => k.m.find(loc));
-    // Relocation help or "international students" is not a visa: it passes only where a visa
-    // is within reach (a known country that is not hard).
-    const visaNamed = visa !== null && /visa|sponsor|permit/i.test(visa);
-    if (atHome && !country) {
-      accessGate = gate('yes', `${loc}: where you live`);
-    } else if (visa && (visaNamed || (country && country.access !== 'hard'))) {
-      accessGate = gate('yes', `Visa help: ${quote(visa)}`);
-    } else if (amb) {
-      accessGate = gate('unclear', `${quote(amb)}`);
-      checks.push(`Work authorization: ${quote(amb)}`);
-      notes.push(`Work authorization: ${quote(amb)} may exclude you`);
-    } else if (!country) {
-      accessGate = gate(
-        'unclear',
-        loc ? `${loc}: country not in your list` : 'Location not stated',
-      );
-      // A place the country table does not know may need a visa: Apply waits until you looked.
-      if (loc) checks.push(`Work there: ${quote(loc)} is not in your country list`);
+    if (atHome) {
+      accessPart = access('yes', ACCESS_POINTS.open, `${loc}: where you live`, 'where you live');
+    } else if (visa) {
+      accessPart = access('yes', ACCESS_POINTS.open, `Visa help: ${quote(visa)}`, 'visa help');
+    } else if ((visaMaybe || relocation) && country?.access === 'possible') {
+      const detail = `${country.name}: ${quote((visaMaybe ?? relocation)!)}; ask whether they help with the visa`;
+      const short = visaMaybe ? 'visa help possible' : 'relocation help';
+      accessPart = access('unclear', ACCESS_POINTS.relocation, detail, short);
+      if (amb) checks.push(`Work authorization: ${quote(amb)}`);
+    } else if (amb) accessPart = mayExclude(amb);
+    else if (!country) {
+      const detail = loc ? `${loc}: country not recognised` : 'Location not stated';
+      accessPart = access('unclear', ACCESS_POINTS.unknown, detail);
     } else if (country.access === 'easy') {
-      accessGate = gate('yes', `${country.name}: ${country.note}`);
-    } else if (country.access === 'possible') {
-      accessGate = gate('unclear', `${country.name}: ${country.note}`);
-      notes.push(`Work there: ${country.name}. ${country.note}`);
+      const detail = `${country.name}: ${country.note}`;
+      accessPart = access('yes', ACCESS_POINTS.open, detail, country.name);
     } else {
-      accessGate = gate('unclear', `${country.name}: ${country.note}`);
-      checks.push(
-        `Work there: ${country.name}, ${country.note.charAt(0).toLowerCase()}${country.note.slice(1)}`,
+      const hard = country.access === 'hard';
+      accessPart = access(
+        'unclear',
+        hard ? ACCESS_POINTS.hard : ACCESS_POINTS.visaNeeded,
+        `${country.name}: ${country.note}`,
+        hard ? undefined : country.name,
       );
       notes.push(`Work there: ${country.name}. ${country.note}`);
+      if (hard) {
+        checks.push(
+          `Work there: ${country.name}, ${country.note.charAt(0).toLowerCase()}${country.note.slice(1)}`,
+        );
+      }
     }
   }
+  if (outs.length) return outResult(outs, notes);
 
-  // --- Checks: Apply waits until you have checked ---
+  // --- When and how long (internships), or the experience asked (jobs) ---
+  const timing: Part[] = [];
+  if (studentType) {
+    const w = c.when;
+    const window = span(w.from, w.to);
+    const periods = readPeriods(title, description, w.minMonths);
+    const fitting = periods.find((p) => periodFits(p, w.from, w.to, w.minMonths));
+    const when: Part = {
+      id: 'when',
+      label: 'When',
+      state: 'unclear',
+      points: NOT_STATED.when,
+      detail: 'No dates stated',
+      short: null,
+    };
+    if (fitting?.yearOnly) {
+      when.detail = `${quoteAt(fitting.index, fitting.length)} in title, no months stated`;
+    } else if (fitting) {
+      const q = quoteAt(fitting.index, fitting.length);
+      when.state = 'yes';
+      when.points = FIT_MAX.when;
+      when.detail = `${q} (${span(fitting.from, fitting.to)}) fits ${window}`;
+      when.short = q.slice(1, -1);
+    } else if (periods.length) {
+      const p = periods[0]!;
+      // Every date it names is behind us: the posting was left online.
+      const thisMonth = now.getUTCFullYear() * 12 + now.getUTCMonth();
+      if (periods.every((x) => x.to < thisMonth)) {
+        return outResult([`${quoteAt(p.index, p.length)} is over`], notes);
+      }
+      when.state = 'no';
+      when.points = 0;
+      when.detail = `${quoteAt(p.index, p.length)} (${span(p.from, p.to)}), you are free ${window}`;
+      checks.push(`When: ${when.detail}`);
+      notes.push(`When: ${when.detail}`);
+    }
+    const length: Part = {
+      id: 'length',
+      label: 'Length',
+      state: 'unclear',
+      points: NOT_STATED.length,
+      detail: 'No length stated',
+      short: null,
+    };
+    // A PFE is as long as your school says, so its length is not checked.
+    if (o.opportunity_type === 'pfe') length.detail = 'A PFE: length not checked';
+    else {
+      const stay =
+        w.minMonths === w.maxMonths ? months(w.maxMonths) : `${w.minMonths}–${months(w.maxMonths)}`;
+      const lengths = readLengths(title, description);
+      const ok = lengths.find((l) => l.min <= w.maxMonths);
+      if (ok) {
+        length.state = 'yes';
+        length.points = FIT_MAX.length;
+        length.detail = `${quoteAt(ok.index, ok.length)}, you can stay ${stay}`;
+      } else if (lengths.length) {
+        const l = lengths[0]!;
+        length.state = 'no';
+        length.points = 0;
+        length.detail = `${quoteAt(l.index, l.length)}, you can stay up to ${months(w.maxMonths)}`;
+        checks.push(`Length: ${length.detail}`);
+        notes.push(`Length: ${length.detail}`);
+      }
+    }
+    timing.push(when, length);
+    const exp = c.experience.find(text);
+    if (exp) {
+      checks.push(`Experience: ${quote(exp)} asked`);
+      notes.push(`Experience: ${quote(exp)} asked`);
+    }
+  } else {
+    const asked = levelAsked(o);
+    timing.push({
+      id: 'experience',
+      label: 'Experience',
+      state: asked ? 'yes' : 'unclear',
+      points: asked ? FIT_MAX.experience : NOT_STATED.experience,
+      detail: asked ? `Within your level: ${asked.why}` : 'No experience stated',
+      short: null,
+    });
+  }
+
+  // --- Other things to check first ---
+  if (o.posted_at && timing[0]!.state !== 'yes') {
+    const days = Math.floor((now.getTime() - Date.parse(o.posted_at)) / 86_400_000);
+    if (days > STALE_DAYS) {
+      const age = months(Math.round(days / 30.4));
+      checks.push(`Posted ${age} ago: make sure it is still open`);
+      notes.push(`Old posting: published ${age} ago, it may no longer be open`);
+    }
+  }
   const foldedDescription = fold(description);
   const gpaMatch = GPA_RE.exec(foldedDescription);
   if (gpaMatch) {
@@ -505,12 +673,7 @@ export function scoreOpportunity(
     checks.push(`GPA: ${quote(gpa)} asked`);
     notes.push(`GPA requirement: ${quote(gpa)} requested. Your ${profile.gradeRaw} is unverified`);
   }
-  const exp = c.experience.find(text);
-  if (exp) {
-    checks.push(`Experience: ${quote(exp)} asked`);
-    notes.push(`Experience: ${quote(exp)} asked`);
-  }
-  if (!langReq && o.language === 'other') {
+  if (o.language === 'other') {
     checks.push('Language: posting not in English or French');
     notes.push('Language: the posting is not in English or French');
   }
@@ -521,7 +684,7 @@ export function scoreOpportunity(
     );
   }
 
-  // --- Fit ---
+  // --- Role ---
   let role: Part = {
     id: 'role',
     label: 'Role',
@@ -545,7 +708,7 @@ export function scoreOpportunity(
   }
   if (!managerWord && role.points < ROLE_POINTS[YOUR_ROLE_LEVEL]) {
     for (const mine of profile.rolesOfInterest) {
-      if (matcher([mine]).find(title)) {
+      if (roleMatcher(mine).find(title)) {
         role = {
           ...role,
           points: ROLE_POINTS[YOUR_ROLE_LEVEL],
@@ -556,7 +719,9 @@ export function scoreOpportunity(
       }
     }
   }
+  if (!role.points) checks.push('Role: the title names none of your roles');
 
+  // --- Skills ---
   const distinct = (xs: string[]) => [...new Map(xs.map((s) => [fold(s), s])).values()];
   const yours = distinct(c.skills.all(text));
   const yourKeys = new Set(yours.map(fold));
@@ -565,7 +730,9 @@ export function scoreOpportunity(
   const skills: Part = {
     id: 'skills',
     label: 'Skills',
-    points: Math.round((FIT_MAX.skills * yours.length) / Math.max(MIN_LISTED_TOOLS, listed)),
+    points: listed
+      ? Math.round((FIT_MAX.skills * yours.length) / Math.max(MIN_LISTED_TOOLS, listed))
+      : NOT_STATED.skills,
     detail: !listed
       ? 'No tools named'
       : [
@@ -577,59 +744,45 @@ export function scoreOpportunity(
     short: yours.length ? `${yours.length}/${listed} tools` : null,
   };
 
+  // --- Extras ---
   const watch = c.watchlist.has(fold(o.org.trim()));
-  const company: Part = {
-    id: 'company',
-    label: 'Company',
-    points: watch ? FIT_MAX.company : 0,
-    detail: watch ? 'On your watchlist' : 'Not on your watchlist',
-    short: watch ? 'watchlist' : null,
-  };
-
   const paid = c.paid.find(description);
-  const perks: Part = {
-    id: 'perks',
-    label: 'Perks',
-    points: Math.min(FIT_MAX.perks, (visa ? PERK_POINTS.visa : 0) + (paid ? PERK_POINTS.paid : 0)),
+  const help = visa ?? relocation;
+  const extras: Part = {
+    id: 'extras',
+    label: 'Extras',
+    points: Math.min(
+      FIT_MAX.extras,
+      (watch ? EXTRA_POINTS.watchlist : 0) +
+        (help ? EXTRA_POINTS.visa : 0) +
+        (paid ? EXTRA_POINTS.paid : 0),
+    ),
     detail:
-      [visa && `Visa help: ${quote(visa)}`, paid && `Pay: ${quote(paid)}`]
+      [
+        watch && 'On your watchlist',
+        help && `Visa or relocation help: ${quote(help)}`,
+        paid && `Pay: ${quote(paid)}`,
+      ]
         .filter(Boolean)
         .join(' · ') || 'No visa help or pay mentioned',
-    short: visa ? 'visa help' : paid ? 'paid' : null,
+    short: watch ? 'watchlist' : paid ? 'paid' : null,
   };
 
-  const loc = o.location ?? '';
-  let region: string | null = null;
-  for (const name of profile.targetRegions) {
-    const m = c.regions.get(fold(name)) ?? matcher([name]);
-    if (m.find(loc) || (fold(name) === 'remote' && o.remote_type === 'remote')) {
-      region = name;
-      break;
-    }
-  }
-  const fit = WORKPLACE_FIT[profile.remotePreference][o.remote_type] ?? 0;
-  const preference: Part = {
-    id: 'preference',
-    label: 'Preference',
-    points: Math.round(FIT_MAX.preference * ((region ? 0.6 : 0) + 0.4 * fit)),
-    detail: [
-      o.location ? `${o.location}${region ? ` (${region})` : ''}` : 'Location not stated',
-      REMOTE_LABEL[o.remote_type],
-    ].join(' · '),
-    short: o.remote_type === 'remote' ? 'remote' : region,
-  };
+  const parts = [role, accessPart, ...timing, skills, extras];
+  const t = STRICTNESS[r.strictness];
+  const sum = parts.reduce((n, p) => n + p.points, 0);
+  const score = Math.min(100, checks.length ? Math.min(sum, t.apply - 1) : sum);
+  const verdict = score >= t.apply ? 'apply' : score >= t.maybe ? 'maybe' : 'skip';
 
-  const parts = [role, skills, company, perks, preference];
-  const gates = [whenGate, lengthGate, accessGate];
+  const strengths = parts
+    .filter((p) => p.short && p.points > 0)
+    .sort((a, b) => b.points - a.points)
+    .map((p) => p.short!);
+  const summary =
+    checks.length && verdict !== 'skip'
+      ? `Check first: ${checks[0]}`
+      : [...new Set(strengths)].slice(0, 4).join(', ') || 'No strong signals';
   const signals: ScoreSignal[] = [
-    ...gates.map((g) => ({
-      id: g.id,
-      kind: 'gate' as const,
-      label: g.label,
-      detail: g.detail,
-      state: g.state,
-      points: 0,
-    })),
     ...parts.map((p) => ({
       id: p.id,
       kind: 'fit' as const,
@@ -637,45 +790,16 @@ export function scoreOpportunity(
       detail: p.detail,
       points: p.points,
       max: FIT_MAX[p.id],
+      ...(p.state ? { state: p.state } : {}),
     })),
-    ...outs.map((detail) => ({ id: 'out', kind: 'out' as const, label: 'Out', detail, points: 0 })),
+    ...checks.map((detail) => ({
+      id: 'check',
+      kind: 'check' as const,
+      label: 'Check',
+      detail,
+      points: 0,
+    })),
   ];
-  const score = Math.min(
-    100,
-    parts.reduce((n, p) => n + p.points, 0),
-  );
-  const t = STRICTNESS[r.strictness];
-  // Apply needs a role you named; without one a high fit (skills, perks) waits at Maybe.
-  if (!role.points && score >= t.apply) checks.push('Role: the title names none of your roles');
-  // A posting that is out needs no checking (its notes still say what was found).
-  if (!outs.length)
-    for (const detail of checks)
-      signals.push({ id: 'check', kind: 'check', label: 'Check', detail, points: 0 });
-
-  const verdict: ScoreResult['verdict'] = outs.length
-    ? 'skip'
-    : score >= t.apply
-      ? checks.length
-        ? 'maybe'
-        : 'apply'
-      : score >= t.maybe
-        ? 'maybe'
-        : 'skip';
-
-  // One line, most important first: why it is out, what to check, else what it has going for it.
-  const strengths = [
-    ...parts
-      .filter((p) => p.short && p.points > 0)
-      .sort((a, b) => b.points - a.points)
-      .map((p) => p.short!),
-    ...(whenGate.short ? [whenGate.short] : []),
-  ];
-  const summary = outs.length
-    ? `Out: ${outs[0]}`
-    : checks.length && score >= t.apply
-      ? `Check first: ${checks[0]}`
-      : [...new Set(strengths)].slice(0, 4).join(', ') || 'No strong signals';
-
   return {
     score,
     verdict,

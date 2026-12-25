@@ -7,6 +7,7 @@ import { migrate } from '../src/core/db/migrate';
 import { getSetting, seedDefaultSettings } from '../src/core/settings/store';
 import { createHttpClient, type FetchFn } from '../src/core/http/client';
 import { parseSeedSources } from '../src/core/sources/seeds';
+import { setSetting } from '../src/core/settings/store';
 import { syncSeedSources } from '../src/core/sources/sync';
 import { registerIpcHandlers, registerShellHandlers } from '../src/main/ipc';
 import { createScanService } from '../src/main/scan';
@@ -14,7 +15,7 @@ import {
   IPC_CHANNELS,
   SHELL_CHANNELS,
   type AuthStatus,
-  type OpportunityListItem,
+  type OpportunityPage,
   type PipelineImport,
   type PipelineItem,
   type ScanProgress,
@@ -52,7 +53,6 @@ describe('IPC handlers', () => {
   let unregister: () => void;
   let scanService: ReturnType<typeof createScanService>;
   let unlockCalls: string[];
-  let signUps: string[];
 
   beforeEach(() => {
     t = tempDb();
@@ -96,12 +96,9 @@ describe('IPC handlers', () => {
       removeHandler: (channel: string) => void handlers.delete(channel),
     };
     unlockCalls = [];
-    signUps = [];
     const status = (): AuthStatus => ({
       state: 'unlocked',
       recoveryKey: null,
-      account: null,
-      session: null,
     });
     const flow = async () => status();
     registerShellHandlers({
@@ -119,24 +116,7 @@ describe('IPC handlers', () => {
         },
         recover: flow,
         confirmRecoveryKey: flow,
-        lock: async () => ({ state: 'locked', account: null }),
-        createAccount: async (email) => {
-          signUps.push(email);
-          return status();
-        },
-        signIn: flow,
-        google: flow,
-        cancel: flow,
-        emailConfirmed: flow,
-        resendEmail: flow,
-        requestReset: flow,
-        setNewPassword: flow,
-        choosePassword: flow,
-        finishPasswordChange: flow,
-        signOut: flow,
-        confirmCode: flow,
-        join: flow,
-        skipJoin: flow,
+        lock: async () => ({ state: 'locked' }),
       },
     });
     unregister = registerIpcHandlers({
@@ -189,15 +169,6 @@ describe('IPC handlers', () => {
     await expect(invoke(SHELL_CHANNELS.authUnlock, { password: '' })).rejects.toThrow(
       /invalid payload/,
     );
-    // Account flows validate the email before they reach the account service.
-    await invoke(SHELL_CHANNELS.authCreateAccount, {
-      email: 'me@example.com',
-      password: 'x'.repeat(9),
-    });
-    expect(signUps).toEqual(['me@example.com']);
-    await expect(
-      invoke(SHELL_CHANNELS.authCreateAccount, { email: 'not an email', password: 'x'.repeat(9) }),
-    ).rejects.toThrow(/invalid payload/);
   });
 
   it('rejects malformed payloads and bad values', async () => {
@@ -279,12 +250,18 @@ describe('IPC handlers', () => {
   });
 
   it('serves opportunities, stars, dismisses, restores and adds to pipeline', async () => {
-    expect(await invoke(IPC_CHANNELS.opportunitiesList)).toEqual([]);
+    const list = async () =>
+      (await invoke(IPC_CHANNELS.opportunitiesList, { view: 'foryou' })) as OpportunityPage;
+    expect(await list()).toMatchObject({ items: [], total: 0, stored: 0 });
+    await expect(invoke(IPC_CHANNELS.opportunitiesList, { view: 'all' })).rejects.toThrow(
+      /invalid payload/,
+    );
     expect(await invoke(IPC_CHANNELS.devLoadSample)).toBe(17);
 
-    const list = (await invoke(IPC_CHANNELS.opportunitiesList)) as OpportunityListItem[];
-    expect(list).toHaveLength(17);
-    const top = list[0]!;
+    const page = await list();
+    expect(page.stored).toBe(17);
+    expect(page.counts.foryou + page.counts.hidden).toBe(17);
+    const top = page.items[0]!;
     expect(top.score).toBe(92);
     expect(top.summary).toBe('AI/ML title, internship, remote, visa friendly');
     expect(top.source_count).toBe(3);
@@ -293,9 +270,9 @@ describe('IPC handlers', () => {
       await invoke(IPC_CHANNELS.opportunitiesSetStarred, { ids: [top.id], starred: false }),
     ).toBe(1);
     expect(await invoke(IPC_CHANNELS.opportunitiesDismiss, { ids: [top.id] })).toBe(1);
-    expect(await invoke(IPC_CHANNELS.opportunitiesList)).toHaveLength(16);
+    expect((await list()).stored).toBe(16);
     expect(await invoke(IPC_CHANNELS.opportunitiesRestore, { ids: [top.id] })).toBe(1);
-    expect(await invoke(IPC_CHANNELS.opportunitiesList)).toHaveLength(17);
+    expect((await list()).stored).toBe(17);
 
     const added = (await invoke(IPC_CHANNELS.pipelineAdd, {
       opportunityIds: [top.id, top.id],
@@ -343,6 +320,8 @@ describe('IPC handlers', () => {
       lastSuccessAt: null,
     });
 
+    setSetting(t.db, 'searchMode', 'both');
+    setSetting(t.db, 'experience', 'senior');
     const first = invoke(IPC_CHANNELS.scanRun, { sources: ['Weaviate'] });
     await expect(invoke(IPC_CHANNELS.scanRun)).rejects.toThrow(/already running/);
     const summary = (await first) as ScanSummary;
@@ -370,7 +349,7 @@ describe('IPC handlers', () => {
     const running = scanService.run('manual');
     await scanService.stop();
     const summary = await running;
-    expect(summary.outcomes.length).toBeLessThan(6);
+    expect(summary.outcomes.length).toBeLessThan(10); // at most one per platform
     expect(summary.errorSummary).toMatch(/Stopped early: \d+ source\(s\) not scanned/);
     expect(finished).toEqual([]); // no re-scoring or alerts once locked
     await expect(scanService.run('manual')).rejects.toThrow(/locked/);

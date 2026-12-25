@@ -11,7 +11,6 @@ import type { ReactNode } from 'react';
 import type { SettingKey, Settings } from '../../../core/settings/schema';
 import { useToast } from '../../components/Toast';
 import { cleanIpcError } from '../lib/settings-helpers';
-import { useSyncVersion } from './sync-version';
 
 interface UpdateOptions {
   /** Toast text on success; false for no toast. Default "Saved" with Undo. */
@@ -28,6 +27,8 @@ interface SettingsContextValue {
   settings: Settings | null;
   loadError: string | null;
   update: UpdateFn;
+  /** Takes settings saved in one go by the main process (first-launch questions). */
+  replace: (s: Settings) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -50,14 +51,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     current.current = settings;
   }, [settings]);
 
-  // First load, and after settings arrive from another device.
-  const synced = useSyncVersion();
   useEffect(() => {
     window.radar.settings.getAll().then(setSettings, (err: unknown) => {
       console.error('[settings] load failed', err);
       setLoadError(cleanIpcError(err));
     });
-  }, [synced]);
+  }, []);
 
   const update = useCallback<UpdateFn>(
     async (key, value, opts = {}) => {
@@ -93,6 +92,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     updateRef.current = update;
   }, [update]);
 
-  const value = useMemo(() => ({ settings, loadError, update }), [settings, loadError, update]);
+  const value = useMemo(
+    () => ({ settings, loadError, update, replace: setSettings }),
+    [settings, loadError, update],
+  );
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }

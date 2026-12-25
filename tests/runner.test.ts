@@ -4,15 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ashbyAdapter } from '../src/core/adapters/ashby';
 import type { Adapter, AdapterResult, RawItem } from '../src/core/adapters/types';
 import { migrate } from '../src/core/db/migrate';
-import { getOpportunityDetail, listOpportunityItems } from '../src/core/db/opportunities';
+import { getOpportunityDetail } from '../src/core/db/opportunities';
 import { latestFinishedRun, latestSuccessfulRun } from '../src/core/db/runs';
 import { canonicalUrl, dedupeKey, normalizeText } from '../src/core/dedupe';
 import { createHttpClient, type FetchFn } from '../src/core/http/client';
 import { defaultDataDir } from '../src/core/paths';
 import { runScan, scannableSources } from '../src/core/runner';
+import type { SearchScope } from '../src/core/scope';
 import { parseSeedSources } from '../src/core/sources/seeds';
 import { syncSeedSources } from '../src/core/sources/sync';
-import { tempDb } from './helpers';
+import { openItems, tempDb } from './helpers';
 
 const T0 = new Date('2026-10-16T08:00:00.000Z');
 const later = (h: number) => new Date(T0.getTime() + h * 3_600_000);
@@ -68,8 +69,8 @@ describe('seed sync', () => {
   it('inserts once, then only updates; pending seeds are disabled', () => {
     const seeds = parseSeedSources(seedsRaw);
     const n = seeds.length;
-    expect(syncSeedSources(t.db, seeds, T0)).toEqual({ inserted: n, updated: 0 });
-    expect(syncSeedSources(t.db, seeds, T0)).toEqual({ inserted: 0, updated: n });
+    expect(syncSeedSources(t.db, seeds, T0)).toEqual({ inserted: n, updated: 0, retired: 0 });
+    expect(syncSeedSources(t.db, seeds, T0)).toEqual({ inserted: 0, updated: n, retired: 0 });
     expect(t.db.prepare('SELECT COUNT(*) FROM sources').pluck().get()).toBe(n);
     const enabled = t.db
       .prepare('SELECT name FROM sources WHERE enabled = 1 ORDER BY id')
@@ -127,8 +128,8 @@ describe('runScan', () => {
   const b = fakeAdapter('fake-b');
   const adapters = { 'fake-a': a.adapter, 'fake-b': b.adapter };
   const http = createHttpClient({ fetch: async () => new Response('', { status: 404 }) });
-  const scan = (at: Date, only?: string[]) =>
-    runScan(t.db, { http, trigger: 'manual', adapters, now: () => at, only });
+  const scan = (at: Date, only?: string[], scope?: SearchScope) =>
+    runScan(t.db, { http, trigger: 'manual', adapters, now: () => at, only, scope });
 
   beforeEach(() => {
     t = tempDb();
@@ -169,7 +170,7 @@ describe('runScan', () => {
     expect(second.newItems).toBe(0);
     expect(second.outcomes[0]).toMatchObject({ inserted: 0, updated: 2, closed: 0 });
     expect(t.db.prepare('SELECT COUNT(*) FROM opportunities').pluck().get()).toBe(2);
-    const row = listOpportunityItems(t.db)[0]!;
+    const row = openItems(t.db)[0]!;
     expect(row.first_seen_at).toBe(T0.toISOString());
   });
 
@@ -190,7 +191,7 @@ describe('runScan', () => {
       .pluck()
       .get();
     expect(closed).toBe(later(1).toISOString());
-    expect(listOpportunityItems(t.db).map((i) => i.title)).toEqual(['ML Intern']); // closed are hidden
+    expect(openItems(t.db).map((i) => i.title)).toEqual(['ML Intern']); // closed are hidden
 
     a.set({ items: [keep, gone], errors: [] });
     await scan(later(2));
@@ -249,7 +250,7 @@ describe('runScan', () => {
     });
     await scan(T0);
     expect(t.db.prepare('SELECT COUNT(*) FROM opportunities').pluck().get()).toBe(1);
-    const id = listOpportunityItems(t.db)[0]!.id;
+    const id = openItems(t.db)[0]!.id;
     expect(getOpportunityDetail(t.db, id)!.sources.map((s) => s.url)).toEqual([
       'https://jobs.example.com/acme/1',
       'https://other-board.example.com/x',
@@ -283,7 +284,7 @@ describe('runScan', () => {
     const s = await scan(later(1));
     expect(s.newItems).toBe(0);
     expect(t.db.prepare('SELECT COUNT(*) FROM opportunities').pluck().get()).toBe(1);
-    expect(listOpportunityItems(t.db)[0]!.title).toBe('Machine Learning Intern (Summer 2027)');
+    expect(openItems(t.db)[0]!.title).toBe('Machine Learning Intern (Summer 2027)');
   });
 
   it('stores unknown types as fulltime and reports skipped items', async () => {
@@ -291,10 +292,175 @@ describe('runScan', () => {
       items: [item({ opportunity_type: 'unknown' })],
       errors: [{ index: 1, externalId: 'bad', reason: 'title: Required', raw: {} }],
     });
-    const s = await scan(T0);
-    expect(listOpportunityItems(t.db)[0]!.opportunity_type).toBe('fulltime');
+    const s = await scan(T0, undefined, { mode: 'both', experience: 'entry' });
+    expect(openItems(t.db)[0]!.opportunity_type).toBe('fulltime');
     expect(s.outcomes[0]!.skipped).toBe(1);
     expect(s.errorSummary).toContain('Board A: 1 item(s) skipped as malformed');
+  });
+});
+
+describe('runScan and the search', () => {
+  let t: ReturnType<typeof tempDb>;
+  const a = fakeAdapter('fake-a');
+  const http = createHttpClient({ fetch: async () => new Response('', { status: 404 }) });
+  const scan = (at: Date, scope: SearchScope, only?: string[]) =>
+    runScan(t.db, {
+      http,
+      trigger: 'manual',
+      adapters: { 'fake-a': a.adapter },
+      now: () => at,
+      scope,
+      only,
+    });
+  const interns: SearchScope = { mode: 'internships', experience: 'entry' };
+  const job = item({
+    external_id: 'job',
+    title: 'Backend Engineer',
+    opportunity_type: 'fulltime',
+    url: 'https://jobs.example.com/acme/job',
+  });
+
+  beforeEach(() => {
+    t = tempDb();
+    migrate(t.db);
+    t.db
+      .prepare(
+        "INSERT INTO sources (kind, name, access_method, enabled, created_at) VALUES ('fake-a', 'Board A', 'api', 1, ?)",
+      )
+      .run(T0.toISOString());
+  });
+  afterEach(() => t.cleanup());
+
+  it('stores only what is inside the search, and keeps an already stored one up to date', async () => {
+    a.set({ items: [item(), job], errors: [] });
+    const both = await scan(T0, { mode: 'both', experience: 'entry' });
+    expect(both.outcomes[0]).toMatchObject({ items: 2, kept: 2, inserted: 2 });
+    // Now internships only: the stored job is still listed by its board, so it is not closed.
+    const s = await scan(later(1), interns);
+    expect(s.outcomes[0]).toMatchObject({ items: 2, kept: 1, closed: 0 });
+    // A senior job is never stored.
+    a.set({ items: [{ ...job, title: 'Senior Engineer', url: 'https://x.test/s' }], errors: [] });
+    const senior = await scan(later(2), { mode: 'both', experience: 'mid' });
+    expect(senior.outcomes[0]).toMatchObject({ items: 1, kept: 0, inserted: 0 });
+  });
+
+  it('reads a board with nothing for you once a day, or when asked for by name', async () => {
+    a.set({ items: [job], errors: [] });
+    expect((await scan(T0, interns)).outcomes).toHaveLength(1);
+    expect((await scan(later(12), interns)).outcomes).toHaveLength(0);
+    expect((await scan(later(12), interns, ['Board A'])).outcomes).toHaveLength(1);
+    expect((await scan(later(37), interns)).outcomes).toHaveLength(1);
+  });
+});
+
+describe('the same role on an aggregator and on the employer board', () => {
+  let t: ReturnType<typeof tempDb>;
+  const board = fakeAdapter('board');
+  const feed = fakeAdapter('feed');
+  const adapters = {
+    board: board.adapter,
+    feed: { ...feed.adapter, aggregator: true as const },
+  };
+  const http = createHttpClient({ fetch: async () => new Response('', { status: 404 }) });
+  const scan = (at: Date, name: string) =>
+    runScan(t.db, { http, trigger: 'manual', adapters, now: () => at, only: [name] });
+  const own = 'https://jobs.ashbyhq.com/acme/1';
+  const employer = item({ url: own, description: 'Six months. Python.' });
+  const repeated = item({
+    org: 'Acme (ACM)',
+    location: 'Paris, France',
+    url: own,
+    description: 'Facts',
+  });
+  const rows = () =>
+    t.db
+      .prepare(
+        `SELECT o.org, o.description, o.closed_at, s.name AS source FROM opportunities o
+           JOIN sources s ON s.id = o.source_id ORDER BY o.id`,
+      )
+      .all();
+
+  beforeEach(() => {
+    t = tempDb();
+    migrate(t.db);
+    const insert = t.db.prepare(
+      "INSERT INTO sources (kind, name, access_method, created_at) VALUES (?, ?, 'api', ?)",
+    );
+    insert.run('board', 'Acme', T0.toISOString());
+    insert.run('feed', 'Feed', T0.toISOString());
+    board.set({ items: [employer], errors: [] });
+  });
+  afterEach(() => t.cleanup());
+
+  it.each([
+    ['by link', repeated],
+    ['by title and country', { ...repeated, url: 'https://careers.acme.test/ml' }],
+  ])('is one row with the employer text, whichever comes first (%s)', async (_how, twin) => {
+    feed.set({ items: [twin], errors: [] });
+    const merged = [
+      { org: 'Acme', description: 'Six months. Python.', closed_at: null, source: 'Acme' },
+    ];
+    await scan(T0, 'Feed');
+    await scan(later(1), 'Acme');
+    expect(rows()).toEqual(merged);
+    expect((await scan(later(2), 'Feed')).newItems).toBe(0);
+    expect(rows()).toEqual(merged);
+  });
+
+  it('an internship and a regular job with the same title and city stay apart', async () => {
+    const intern = item({ title: 'ML Researcher', url: 'https://a.test/intern' });
+    const job = item({
+      title: 'ML Researcher',
+      url: 'https://a.test/job',
+      opportunity_type: 'fulltime',
+    });
+    const types = () =>
+      t.db.prepare('SELECT url, opportunity_type AS type FROM opportunities ORDER BY url').all();
+    board.set({ items: [intern, job], errors: [] });
+    await scan(T0, 'Acme');
+    await scan(later(1), 'Acme');
+    expect(types()).toEqual([{ url: 'https://a.test/intern', type: 'internship' }]);
+
+    const both = { mode: 'both' as const, experience: 'entry' as const };
+    await runScan(t.db, {
+      http,
+      trigger: 'manual',
+      adapters,
+      now: () => later(2),
+      only: ['Acme'],
+      scope: both,
+    });
+    expect(types()).toEqual([
+      { url: 'https://a.test/intern', type: 'internship' },
+      { url: 'https://a.test/job', type: 'fulltime' },
+    ]);
+  });
+
+  it('another role or another country stays its own row', async () => {
+    feed.set({
+      items: [
+        { ...repeated, title: 'Data Intern', url: 'https://x.test/1' },
+        { ...repeated, location: 'Berlin, Germany', url: 'https://x.test/2' },
+      ],
+      errors: [],
+    });
+    await scan(T0, 'Acme');
+    await scan(later(1), 'Feed');
+    expect(rows()).toHaveLength(3);
+  });
+
+  it('closes what the feed still repeats but the employer took down', async () => {
+    const gone = { ...repeated, title: 'Old Intern', url: 'https://jobs.ashbyhq.com/acme/old' };
+    const elsewhere = { ...repeated, title: 'Other', url: 'https://jobs.ashbyhq.com/beta/9' };
+    feed.set({ items: [gone, elsewhere], errors: [] });
+    await scan(T0, 'Feed');
+    const s = await scan(later(1), 'Acme');
+    expect(s.outcomes[0]!.closed).toBe(1);
+    const open = t.db
+      .prepare('SELECT title FROM opportunities WHERE closed_at IS NULL ORDER BY title')
+      .pluck()
+      .all();
+    expect(open).toEqual(['ML Intern', 'Other']);
   });
 });
 
@@ -311,17 +477,20 @@ describe('runScan with the real Ashby adapter and a recorded fixture', () => {
       const fetchFn: FetchFn = async (url) =>
         url.endsWith('/mistral.ai') ? new Response(fixture) : new Response('', { status: 404 });
       const http = createHttpClient({ fetch: fetchFn, now: () => 0, sleep: async () => {} });
-      const run = () =>
+      const run = (mode: SearchScope['mode'] = 'both') =>
         runScan(t.db, {
+          scope: { mode, experience: 'senior' },
           http,
           trigger: 'cli',
           only: ['Mistral AI'],
           now: () => T0,
           adapters: { ashby: ashbyAdapter as Adapter },
         });
-      expect((await run()).newItems).toBe(3);
+      // Looking for internships only, the regular job is not stored.
+      expect((await run('internships')).outcomes[0]).toMatchObject({ items: 3, kept: 2 });
+      expect((await run()).newItems).toBe(1);
       expect((await run()).newItems).toBe(0);
-      const types = listOpportunityItems(t.db)
+      const types = openItems(t.db)
         .map((i) => i.opportunity_type)
         .sort();
       expect(types).toEqual(['fulltime', 'internship', 'internship']);

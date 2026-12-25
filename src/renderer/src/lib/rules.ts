@@ -2,15 +2,17 @@
 // scores the preview.
 import {
   compileRules,
+  EXTRA_POINTS,
   FIT_MAX,
-  PERK_POINTS,
   ROLE_POINTS,
   scoreOpportunity,
   type ScoreResult,
-  type ScoringProfile,
 } from '../../../core/rules/engine';
 import type { Access, RoleLevel, Rules, Strictness } from '../../../core/rules/schema';
+import { personalRules } from '../../../core/rules/personal';
+import { profileFromSettings } from '../../../core/rules/profile';
 import type { PreviewItem } from '../../../core/rules/store';
+import type { Settings } from '../../../core/settings/schema';
 
 /** Copy-on-write helpers keep the draft immutable (React state). */
 const clone = (r: Rules): Rules => structuredClone(r);
@@ -34,9 +36,9 @@ export const ACCESS_SEGMENTS: readonly { value: Access; label: string }[] = [
 ];
 
 export const ACCESS_HELP: Record<Access, string> = {
-  easy: 'Passes',
-  possible: 'Passes, with a visa note',
-  hard: 'Apply waits until you have checked',
+  easy: 'Full points',
+  possible: 'Fewer points, with a visa note',
+  hard: 'Few points, never Strong until you have checked',
 };
 
 /** The fit budget, in the order the drawer shows it. */
@@ -48,23 +50,37 @@ export const FIT_PARTS: readonly {
   {
     id: 'role',
     label: 'Role',
-    description: 'The best role group the title matches. Your roles from Settings count as Good.',
+    description: 'The best role group the title matches. Your fields from Settings are Top.',
+  },
+  {
+    id: 'access',
+    label: 'Work there',
+    description: 'Open to you, visa needed, or hard (Where you can work, above)',
+  },
+  {
+    id: 'when',
+    label: 'When',
+    description: 'Internships: the stated period fits your dates (Settings). None stated: 8',
+  },
+  {
+    id: 'length',
+    label: 'Length',
+    description: 'Internships: the stated length is one you can stay. None stated: 6',
+  },
+  {
+    id: 'experience',
+    label: 'Experience',
+    description: 'Regular jobs, instead of When and Length: within your level. None stated: 14',
   },
   {
     id: 'skills',
     label: 'Skills',
     description: 'Share of the tools the posting names that are yours (out of at least 3)',
   },
-  { id: 'company', label: 'Company', description: 'On your watchlist' },
   {
-    id: 'perks',
-    label: 'Perks',
-    description: `Visa or relocation help +${PERK_POINTS.visa}, pay or housing +${PERK_POINTS.paid}`,
-  },
-  {
-    id: 'preference',
-    label: 'Preference',
-    description: 'A target region from Settings (60%) and the workplace you prefer (40%)',
+    id: 'extras',
+    label: 'Extras',
+    description: `Watchlist +${EXTRA_POINTS.watchlist}, visa or relocation help +${EXTRA_POINTS.visa}, pay or housing +${EXTRA_POINTS.paid}`,
   },
 ];
 
@@ -76,22 +92,6 @@ export function setGroupLevel(r: Rules, index: number, level: RoleLevel): Rules 
   const next = clone(r);
   next.role.groups[index]!.level = level;
   return next;
-}
-
-export function setWhen(r: Rules, patch: Partial<Rules['when']>): Rules {
-  const next = clone(r);
-  next.when = { ...next.when, ...patch };
-  return next;
-}
-
-/** Why the window cannot be saved, or null. Mirrors the schema's checks. */
-export function whenProblem(w: Rules['when']): string | null {
-  const ym = /^20\d\d-(0[1-9]|1[0-2])$/;
-  if (!ym.test(w.from) || !ym.test(w.to)) return 'Pick a month for both ends';
-  if (w.from > w.to) return 'The window must end after it starts';
-  if (!(w.minMonths >= 0.5 && w.maxMonths <= 24)) return 'Lengths go from 0.5 to 24 months';
-  if (w.minMonths > w.maxMonths) return 'The shortest length must be under the longest';
-  return null;
 }
 
 export function setCountryAccess(r: Rules, index: number, access: Access): Rules {
@@ -298,7 +298,7 @@ export const LISTS: ListDef[] = [
     {
       id: 'visa',
       title: 'Visa help',
-      description: 'Sponsorship or relocation mentioned; also opens “Work there” on site',
+      description: 'Sponsorship or relocation mentioned; also gives Work there full points on site',
       noun: 'phrase',
       tone: 'default',
     },
@@ -385,16 +385,17 @@ export interface PreviewRow {
 export function scorePreview(
   items: readonly PreviewItem[],
   rules: Rules,
-  profile: ScoringProfile,
+  settings: Settings,
   now: Date,
 ): PreviewRow[] {
-  const compiled = compileRules(rules);
+  const compiled = compileRules(personalRules(rules, settings));
+  const profile = profileFromSettings(settings);
   return items.map((item) => {
     const result = scoreOpportunity(item, compiled, profile, now);
     return {
       item,
       result,
-      delta: item.score === null ? null : result.score - item.score,
+      delta: item.score === null || result.score === null ? null : result.score - item.score,
       verdictChanged: item.verdict !== null && item.verdict !== result.verdict,
     };
   });
@@ -402,21 +403,21 @@ export function scorePreview(
 
 /**
  * One line under a preview row: why it got its verdict. The summary already leads with why a
- * posting is out or what to check; a low fit says so; a check under Apply is named too.
+ * posting is out or what to check; a low fit says so; a check is named too.
  */
 export function verdictReason(result: ScoreResult, maybeFrom: number): string {
   const { summary, signals } = result.breakdown;
   if (summary.startsWith('Out: ') || summary.startsWith('Check first: ')) return summary;
-  if (result.verdict === 'skip') return `Fit under Maybe (${maybeFrom}) · ${summary}`;
+  if (result.verdict === 'skip') return `Under Possible (${maybeFrom}) · ${summary}`;
   const check = signals.find((s) => s.kind === 'check');
   return check ? `${summary} · check ${check.detail}` : summary;
 }
 
-/** "Re-scored 377: 6 apply, 2 maybe, 369 skip" */
+/** "Re-scored 377: 6 strong, 2 possible, 369 hidden" */
 export function rescoreSummary(
   r: { scored: number; byVerdict: Record<string, number> } | null,
 ): string {
   if (!r) return 'Nothing to re-score';
   const v = r.byVerdict;
-  return `Re-scored ${r.scored}: ${v['apply'] ?? 0} apply, ${v['maybe'] ?? 0} maybe, ${v['skip'] ?? 0} skip`;
+  return `Re-scored ${r.scored}: ${v['apply'] ?? 0} strong, ${v['maybe'] ?? 0} possible, ${v['skip'] ?? 0} hidden`;
 }

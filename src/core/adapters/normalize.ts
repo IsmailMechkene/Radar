@@ -159,6 +159,13 @@ export const TYPE_KEYWORDS = {
     'werkstudent',
     'werkstudentin',
     'working student',
+    'student worker',
+    'industrial placement',
+    'placement year',
+    'tirocinio',
+    'becario',
+    'praktik',
+    'studentjob',
   ],
   program: [
     'fellowship',

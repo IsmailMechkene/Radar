@@ -1,3 +1,4 @@
+import { queryOpportunities } from '../src/core/db/opportunity-query';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,4 +18,11 @@ export function tempDb(): { db: Database.Database; cleanup: () => void } {
       rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+/** Every open row as the list shows it: the For you view, then the hidden ones. */
+export function openItems(db: Database.Database, now = new Date('2026-10-16T08:00:00.000Z')) {
+  const view = (v: 'foryou' | 'hidden') =>
+    queryOpportunities(db, { view: v, limit: 1000 }, now).items;
+  return [...view('foryou'), ...view('hidden')];
 }

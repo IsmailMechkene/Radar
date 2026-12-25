@@ -14,7 +14,7 @@ describe('seeds/sources.json', () => {
   it('is valid: every active source has an adapter and a valid config', () => {
     // parseSeedSources validated each config against its adapter; these were checked live.
     const active = sources.filter((s) => s.status === 'active');
-    expect(active.length).toBeGreaterThan(80);
+    expect(active.length).toBeGreaterThan(600);
     expect(new Set(active.map((s) => s.kind))).toEqual(
       new Set([
         'adzuna',
@@ -22,6 +22,8 @@ describe('seeds/sources.json', () => {
         'ashby',
         'france_travail',
         'greenhouse',
+        'himalayas',
+        'internradar',
         'lever',
         'recruitee',
       ]),
@@ -65,7 +67,7 @@ describe('seeds/sources.json', () => {
   it('rejects duplicates, unknown adapters and bad configs', () => {
     const bad = (sources: Record<string, unknown>[]) =>
       seedSourcesFileSchema.safeParse({ version: 1, sources }).success;
-    const cohere = raw.sources[0]!;
+    const cohere = raw.sources.find((s) => s['name'] === 'Cohere')!;
     expect(bad([cohere, { ...cohere, name: 'cohere' }])).toBe(false);
     expect(bad([{ ...cohere, kind: 'remotive' }])).toBe(false);
     expect(bad([{ ...cohere, config: { board: 'cohere' } }])).toBe(false); // missing org

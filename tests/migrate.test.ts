@@ -65,6 +65,27 @@ describe('migrations', () => {
     expect(t.db.prepare('SELECT * FROM schema_version').all()).toEqual(versionsBefore);
   });
 
+  it('drops the old sync tables and triggers and keeps every row of the user', () => {
+    const before = migrations.filter((m) => m.version <= 16);
+    migrate(t.db, clock, before);
+    const at = '2026-10-16T08:00:00.000Z';
+    t.db.exec(`
+      INSERT INTO manual_deadlines (title, org, deadline_at, created_at) VALUES ('Visa file', 'Me', '${at}', '${at}');
+      INSERT INTO settings (key, value_json) VALUES ('searchMode', '"internships"');`);
+    expect(t.db.prepare('SELECT COUNT(*) FROM sync_changes').pluck().get()).toBeGreaterThan(0);
+    migrate(t.db, clock);
+    expect(t.db.prepare('SELECT title FROM manual_deadlines').pluck().all()).toEqual(['Visa file']);
+    expect(
+      t.db
+        .prepare("SELECT name FROM sqlite_master WHERE sql LIKE '%sync_%' OR name LIKE '%sync%'")
+        .pluck()
+        .all(),
+    ).toEqual([]);
+    // Writes that used to be logged still work.
+    t.db.exec(`UPDATE settings SET value_json = '"all"' WHERE key = 'searchMode';
+      DELETE FROM manual_deadlines;`);
+  });
+
   it('rolls back a failing migration and reports it', () => {
     const list = [
       { version: 1, name: 'ok', sql: 'CREATE TABLE a (id INTEGER PRIMARY KEY);' },

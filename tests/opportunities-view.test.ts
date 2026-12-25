@@ -9,22 +9,19 @@ import {
   shortAge,
 } from '../src/renderer/src/lib/dates';
 import {
-  activeFilterCount,
-  applyFilters,
+  anyFilter,
   deadlineChip,
   deepReviewText,
   describeEmpty,
-  isNew,
+  listQuery,
   monogram,
   monogramHue,
   newSinceFor,
   NO_FILTERS,
   orderedSignals,
   parseEligibilityNotes,
+  placeLine,
   scoreHeadline,
-  sortItems,
-  valueCounts,
-  viewCounts,
   type Ctx,
 } from '../src/renderer/src/lib/opportunities';
 
@@ -132,156 +129,48 @@ describe('deadline chip (design rules)', () => {
   });
 });
 
-describe('views, filters, search and sort', () => {
-  const items = [
-    item({
-      title: 'ML Engineer Intern',
-      score: 92,
-      verdict: 'apply',
-      remote_type: 'remote',
-      starred: true,
-      deadline_at: inDays(9),
-      deadline_status: 'confirmed',
-      first_seen_at: '2026-10-16T02:00:00.000Z',
-    }),
-    item({
-      title: 'Backend Intern',
-      score: 62,
-      verdict: 'maybe',
-      location: 'Berlin',
-      deadline_at: inDays(27),
-      deadline_status: 'confirmed',
-      source_name: 'Lever',
-    }),
-    item({
-      title: 'Senior Engineer',
-      score: 22,
-      verdict: 'skip',
-      remote_type: 'remote',
-    }),
-    item({
-      title: 'Data Intern',
-      score: null,
-      verdict: null,
-      deadline_at: inDays(-1),
-      deadline_status: 'confirmed',
-    }),
-  ];
-
-  it('views', () => {
-    expect(viewCounts(items, NO_FILTERS, '', ctx)).toEqual({
-      all: 4,
-      strong: 1,
-      soon: 1,
-      remote: 2,
-      starred: 1,
+describe('what the list asks for', () => {
+  it('turns the view and filters into one query', () => {
+    const base = { search: '', sort: 'score' as const, limit: 50, newSince: ctx.newSince };
+    expect(listQuery({ ...base, view: 'foryou', filters: NO_FILTERS })).toEqual({
+      view: 'foryou',
+      country: null,
+      remoteOnly: false,
+      closingSoon: false,
+      newSince: null,
+      ids: null,
+      search: '',
+      sort: 'score',
+      limit: 50,
     });
-  });
-
-  it('filters combine and each can be skipped for its own menu counts', () => {
-    const f = { ...NO_FILTERS, minScore: 60, deadline: '30' as const };
-    expect(applyFilters(items, 'all', f, '', ctx).map((i) => i.title)).toEqual([
-      'ML Engineer Intern',
-      'Backend Intern',
-    ]);
-    expect(applyFilters(items, 'all', f, '', ctx, 'deadline')).toHaveLength(2);
-    expect(applyFilters(items, 'all', { ...NO_FILTERS, deadline: '7' }, '', ctx)).toHaveLength(0); // overdue is excluded
-    expect(
-      applyFilters(items, 'all', { ...NO_FILTERS, verdicts: ['apply', 'skip'] }, '', ctx),
-    ).toHaveLength(2);
-    expect(
-      applyFilters(items, 'all', { ...NO_FILTERS, locations: ['Berlin'] }, '', ctx),
-    ).toHaveLength(1);
-    // A new-match alert shows exactly its postings.
-    const alerted = [items[0]!.id, items[2]!.id];
-    expect(
-      applyFilters(items, 'all', { ...NO_FILTERS, matches: alerted }, '', ctx).map((i) => i.id),
-    ).toEqual(alerted);
-    expect(activeFilterCount({ ...NO_FILTERS, matches: alerted })).toBe(1);
-    expect(applyFilters(items, 'all', { ...NO_FILTERS, sources: ['Lever'] }, '', ctx)).toHaveLength(
-      1,
-    );
-    expect(applyFilters(items, 'all', { ...NO_FILTERS, newOnly: true }, '', ctx)).toHaveLength(1);
-    expect(activeFilterCount(f)).toBe(2);
-  });
-
-  it('search matches every word across title, org, location and description', () => {
-    // Descriptions are searched in the main process; its ids decide once they arrive.
-    const senior = items.find((i) => i.title === 'Senior Engineer')!;
-    const withIds = { ...ctx, searchIds: new Set([senior.id]) };
-    expect(applyFilters(items, 'all', NO_FILTERS, 'rust', withIds).map((i) => i.title)).toEqual([
-      'Senior Engineer',
-    ]);
-    // Until then, title, org, location and source are matched locally.
-    expect(applyFilters(items, 'all', NO_FILTERS, 'rust', ctx)).toHaveLength(0);
-    expect(applyFilters(items, 'all', NO_FILTERS, 'intern berlin', ctx)).toHaveLength(1);
-    expect(applyFilters(items, 'all', NO_FILTERS, 'intern tokyo', ctx)).toHaveLength(0);
-  });
-
-  it('sorts by score, deadline, newest; unscored and undated go last', () => {
-    // Skipped rows (22) rank after everything else, unscored ones included.
-    expect(sortItems(items, 'score').map((i) => i.score)).toEqual([92, 62, null, 22]);
-    const highSkip = { ...items[0]!, id: 999, score: 99, verdict: 'skip' as const };
-    // A skip with a high score still ranks after every non-skipped row, then by score.
-    expect(sortItems([highSkip, ...items], 'score').map((i) => i.score)).toEqual([
-      92,
-      62,
-      null,
-      99,
-      22,
-    ]);
-    // Apply before Maybe even when a Maybe (held for a check) scores higher; then the nearer
-    // deadline, then the newest.
-    const held = item({ title: 'Held', score: 90, verdict: 'maybe' });
-    const apply = item({ title: 'Apply', score: 70, verdict: 'apply' });
-    const later = item({ title: 'Later', score: 60, verdict: 'maybe', deadline_at: inDays(20) });
-    const sooner = item({ title: 'Sooner', score: 60, verdict: 'maybe', deadline_at: inDays(5) });
-    const none = item({ title: 'None', score: 60, verdict: 'maybe' });
-    expect(sortItems([none, later, held, sooner, apply], 'score').map((i) => i.title)).toEqual([
-      'Apply',
-      'Held',
-      'Sooner',
-      'Later',
-      'None',
-    ]);
-    // Within a verdict, a deadline in the next 14 days comes before a better fit.
-    expect(sortItems([none, later, held, sooner, apply], 'score', NOW).map((i) => i.title)).toEqual(
-      ['Apply', 'Sooner', 'Held', 'Later', 'None'],
-    );
-    expect(sortItems(items, 'deadline').map((i) => i.title)).toEqual([
-      'Data Intern',
-      'ML Engineer Intern',
-      'Backend Intern',
-      'Senior Engineer',
-    ]);
-    expect(sortItems(items, 'newest')[0]?.title).toBe('ML Engineer Intern');
+    const f = { ...NO_FILTERS, country: 'France', newOnly: true, matches: [3, 4] };
+    expect(listQuery({ ...base, view: 'strong', filters: f })).toMatchObject({
+      country: 'France',
+      newSince: ctx.newSince,
+      ids: [3, 4],
+    });
+    expect(anyFilter(NO_FILTERS)).toBe(false);
+    expect(anyFilter(f)).toBe(true);
   });
 
   it('new since last visit', () => {
-    expect(isNew(items[0]!, ctx)).toBe(true);
-    expect(isNew(items[1]!, ctx)).toBe(false);
     expect(newSinceFor(null, NOW)).toBe('2026-10-13T08:00:00.000Z');
     expect(newSinceFor('2026-10-10T00:00:00.000Z', NOW)).toBe('2026-10-10T00:00:00.000Z');
   });
 
   it('explains an empty result', () => {
     expect(
-      describeEmpty(
-        'all',
-        { ...NO_FILTERS, verdicts: ['apply'], deadline: '7', locations: ['Germany'] },
-        '',
-      ),
-    ).toBe('No Apply roles closing within 7 days in Germany.');
+      describeEmpty('strong', { ...NO_FILTERS, closingSoon: true, country: 'Germany' }, ''),
+    ).toBe('No strong roles closing within 14 days in Germany.');
     expect(describeEmpty('starred', NO_FILTERS, 'rust')).toBe(
       'No roles that you starred matching “rust”.',
     );
   });
 
-  it('counts distinct values', () => {
-    expect(valueCounts(['Paris', 'Berlin', 'Paris', null])).toEqual([
-      { value: 'Paris', count: 2 },
-      { value: 'Berlin', count: 1 },
-    ]);
+  it('one role in several places is one line', () => {
+    expect(placeLine({ location: 'Paris', ids: [1] })).toBe('Paris');
+    expect(placeLine({ location: 'Paris', ids: [1, 2] })).toBe('Paris +1 place');
+    expect(placeLine({ location: null, ids: [1, 2, 3] })).toBe('— +2 places');
   });
 });
 
@@ -337,10 +226,11 @@ describe('detail helpers', () => {
           first_seen_at: NOW.toISOString(),
         },
       ],
+      otherPlaces: [],
     };
     const text = deepReviewText(d, { now: NOW, timeZone: TZ });
     expect(text).toContain('ML Intern\nAcme · Paris · Remote\nLink: https://example.com/1/apply');
-    expect(text).toContain('Score: 80/100 (Apply)');
+    expect(text).toContain('Score: 80/100 (Strong)');
     expect(text).toContain('- Role match: +30 (ML)');
     expect(text).toContain('- Senior wording: -5 (None)');
     expect(text).toContain('- Language: French B2');
@@ -377,7 +267,7 @@ describe('detail helpers', () => {
       'role',
       'visa',
     ]);
-    expect(scoreHeadline({ verdict: 'skip', breakdown })).toBe('Out');
+    expect(scoreHeadline({ verdict: 'skip', breakdown })).toBe('Filtered out');
     expect(scoreHeadline({ verdict: 'apply', breakdown: { ...breakdown, signals: [] } })).toBe(
       'Strong match',
     );

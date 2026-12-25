@@ -11,7 +11,6 @@ import { migrate } from '../src/core/db/migrate';
 import { dismissOpportunities, upsertOpportunity } from '../src/core/db/opportunities';
 import { insertSource } from '../src/core/db/sources';
 import { seedDefaultSettings, setSetting } from '../src/core/settings/store';
-import { applyRow, readRow } from '../src/core/sync/entities';
 import { getTailoredCv, tailoredCvSchema, type TailoredCv } from '../src/core/copilot/cvs';
 import { CopilotError, type RunResult } from '../src/main/copilot/claude';
 import { cvFileName, cvHtml } from '../src/main/copilot/cv';
@@ -166,37 +165,6 @@ describe('reviews in the database', () => {
   });
 });
 
-describe('sync of reviews and the master CV', () => {
-  const changes = () =>
-    t.db.prepare('SELECT entity, key, deleted FROM sync_changes ORDER BY entity, key').all();
-
-  it('logs reviews by posting key and the master CV as a setting', () => {
-    posting('A', 'apply', 80);
-    t.db.prepare('DELETE FROM sync_changes').run();
-    saveReview(t.db, keyOf('A'), review(4), { model: 'sonnet', costUsd: null, at: NOW });
-    setSetting(t.db, 'masterCv', 'Jane Doe, Python');
-    setSetting(t.db, 'copilot', { enabled: true, claudePath: 'C:\\x', model: 'opus' }); // per device
-    expect(changes()).toEqual([
-      { entity: 'review', key: keyOf('A'), deleted: 0 },
-      { entity: 'setting', key: 'masterCv', deleted: 0 },
-    ]);
-  });
-
-  it('applies a pulled review, which shows once the posting is here', () => {
-    saveReview(t.db, keyOf('Elsewhere'), review(4.5), { model: 'sonnet', costUsd: null, at: NOW });
-    const row = readRow(t.db, 'review', keyOf('Elsewhere'));
-    t.db.prepare('DELETE FROM copilot_reviews').run();
-    expect(listCopilotItems(t.db)).toEqual([]);
-
-    applyRow(t.db, 'review', keyOf('Elsewhere'), row, { now: NOW, changedAt: NOW.toISOString() });
-    posting('Elsewhere', 'skip', 10); // found later by a scan here
-    expect(listCopilotItems(t.db)[0]!.stored!.grade).toBe('A');
-
-    applyRow(t.db, 'review', keyOf('Elsewhere'), null, { now: NOW, changedAt: NOW.toISOString() });
-    expect(listCopilotItems(t.db)).toEqual([]);
-  });
-});
-
 describe('review prompt', () => {
   it('fences the posting as data and carries the CV and profile', () => {
     const id = posting('ML Intern', 'apply', 82);
@@ -208,7 +176,7 @@ describe('review prompt', () => {
       {
         rolesOfInterest: ['AI/ML engineer'],
         targetRegions: ['Europe'],
-        remotePreference: 'onsite_preferred',
+        remotePreference: 'any',
         searchMode: 'internships',
         grade: { raw: '15/20', unverified: true },
         timezone: 'Africa/Tunis',
@@ -581,22 +549,13 @@ describe('tailored CVs', () => {
     expect(cvFileName({ ...sampleCv(), name: 'A/B:C*' }, 'Org<>|"?')).toBe('CV - A B C - Org.pdf');
   });
 
-  it('syncs by posting key and reports a stored CV it cannot read', () => {
+  it('reports a stored CV it cannot read', () => {
     const id = posting('A', 'apply', 80);
-    t.db.prepare('DELETE FROM sync_changes').run();
     t.db
       .prepare(
         `INSERT INTO copilot_cvs (opportunity_key, cv_json, model, created_at) VALUES (?, ?, 'sonnet', ?)`,
       )
       .run(keyOf('A'), JSON.stringify(sampleCv()), NOW.toISOString());
-    expect(t.db.prepare("SELECT entity, key FROM sync_changes WHERE entity = 'cv'").all()).toEqual([
-      { entity: 'cv', key: keyOf('A') },
-    ]);
-
-    const row = readRow(t.db, 'cv', keyOf('A'));
-    t.db.prepare('DELETE FROM copilot_cvs').run();
-    expect(getTailoredCv(t.db, id)).toBeUndefined();
-    applyRow(t.db, 'cv', keyOf('A'), row, { now: NOW, changedAt: NOW.toISOString() });
     expect(getTailoredCv(t.db, id)!.cv.headline).toBe('Software engineering student · ML');
 
     t.db.prepare(`UPDATE copilot_cvs SET cv_json = '{"future": 1}'`).run();

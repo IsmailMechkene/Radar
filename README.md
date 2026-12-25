@@ -2,7 +2,7 @@
 
 A local-first desktop app that searches job boards, company career pages and student programs for internships and jobs abroad, scores the results with plain rules, and shows deadlines when they exist. Everything runs on your machine; data lives in one SQLite file.
 
-Status: early. The app has its window shell, navigation, the Opportunities page (list, filters, detail drawer) and a working Settings page; the other pages are placeholders. Scans fetch real postings, and every posting gets a score and a verdict from plain rules, plus a deadline read from its text. Programs are watched for page changes and reminders arrive as desktop notifications. It lives in the system tray.
+Radar is built for internships first. On the first launch it asks what you are looking for (internships, jobs or both), your field, where you live, where you want to go and when you are free; it then reads about 720 company boards and feeds and keeps only what fits. Everything it asks can be changed in Settings. It lives in the system tray.
 
 UI work follows [DESIGN.md](DESIGN.md).
 
@@ -25,55 +25,29 @@ npm run dev
 
 Closing the window keeps Radar running in the tray. Use the tray menu's **Open** to bring it back and **Quit** to exit.
 
-## Accounts
+## Your search
 
-Radar needs an account (Supabase Auth): sign up with email and password, or **Continue with
-Google**. The Supabase URL and publishable key go in an uncommitted `.env` (copy
-[.env.example](.env.example)). Sign-ins that go through the browser (Google, the email confirmation
-link, the password reset link) come back to Radar at `http://127.0.0.1:47319/auth/callback`, a small
-server that runs only while such a step waits. Open those links on the computer running Radar.
+The first launch asks a few short questions, and **Settings → Search** changes the answers later:
 
-One-time project setup in the Supabase dashboard:
+- **Internships, jobs or both.** Looking for internships, regular jobs are not stored at all.
+- **Experience** (for jobs): up to 2 years, up to 5, or any. A posting above it (senior, staff,
+  "5+ years") is never stored or scored.
+- **Field, home country, regions, workplace, and when you are free and for how long.**
 
-1. **Authentication → URL Configuration → Redirect URLs:** add
-   `http://127.0.0.1:47319/auth/callback`.
-2. **Google** (optional): in Google Cloud Console create an OAuth client of type _Web application_
-   with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, then paste
-   its client ID and secret in **Authentication → Providers → Google** and enable it. Until then,
-   Continue with Google says it is not set up.
-3. **Email:** Supabase's built-in email sender is limited to a few messages per hour; set up custom
-   SMTP (**Authentication → Emails**) before real use.
-4. **Confirmation code:** Radar's Verify your email screen takes the 6-digit code from the
-   confirmation email. In **Authentication → Emails → Confirm signup**, add the code to the template
-   (for example `Your code: {{ .Token }}`) and keep the email OTP length at 6. The link in the
-   email keeps working too.
-
-Email accounts: the account password also encrypts Radar's data on this computer. Google accounts:
-after the first Google sign-in you choose a separate Radar password for this computer. Either way
-Radar unlocks offline once you have signed in, and renews the session in the background when
-online. Sign-in tokens stay in Radar's main process, encrypted with the system's secure storage
-(DPAPI on Windows); the page never sees them. **Settings → Account** shows the account and signs
-out.
-
-### Sync
-
-Your pipeline, outreach templates and drafts, manual deadlines, rules, profile settings, and the
-programs and sources you added or edited follow your account to every computer. Each row is
-encrypted on your computer before it is uploaded; Supabase stores ciphertext only and cannot read
-it. Postings are not synced: each computer scans for itself. On a new computer, sign in and enter
-your **recovery key** once. A computer that already had its own data links it in **Settings →
-Account** with the same recovery key; afterwards that one key opens every computer. The database
-side is in [supabase/migrations](supabase/migrations) (tables with row-level security, applied to
-the project once).
+After a change Radar re-scores what it has, removes stored postings that no longer fit and scans
+again. Anything you starred, dismissed, reviewed or put in the pipeline is kept. Before the first
+such cleanup it writes a full copy of the database, `radar-before-cleanup.db`, to the backup folder;
+that copy is never deleted by Radar.
 
 ## Password and encryption
 
-Radar's database is encrypted on disk with your password (above) and shows a **recovery key**
-once: save it somewhere safe. If you forget your password, the reset email restores your account
-and the recovery key restores the data on this computer; without it that data cannot be opened.
-If you change your password on another computer, Radar asks for the recovery key once here. A database from an earlier
-version is encrypted at that moment; the unencrypted file is deleted only after the encrypted copy
-has been checked.
+Radar has no account and no server: everything stays on this computer. Its database is encrypted
+on disk with the password you choose at the first launch, which also shows a **recovery key** once:
+save it somewhere safe. If you forget your password the recovery key opens the data and lets you
+choose a new one; without either, the data cannot be opened. A database from an earlier version is
+encrypted at that moment; the unencrypted file is deleted only after the encrypted copy has been
+checked. If you used Radar when it had accounts, your last password (or recovery key) still opens
+your data.
 
 **Lock** (the padlock in the toolbar, or the tray menu) closes the database and stops everything:
 no scans, reminders or backups run until you unlock again. Backups are encrypted with the same key
@@ -95,9 +69,14 @@ npm run icons      # redraw the app and tray icons in resources/ from scripts/ma
 
 ## Sources and scanning
 
-Configured sources live in [seeds/sources.json](seeds/sources.json): five Ashby job boards (Cohere,
-DeepL, Mistral AI, Photoroom, Weaviate) and Arbeitnow internships. InstaDeep and Entrelacs are listed
-as pending until the careers-page adapter exists. Research notes: [docs/source-spike.md](docs/source-spike.md).
+Configured sources live in [seeds/sources.json](seeds/sources.json): about 700 company boards on
+Greenhouse, Ashby, Lever and Recruitee, from startups to big tech, each checked live and picked
+because it lists internships or several jobs in Europe; **InternRadar** (student tech roles in 16
+European countries, an open file rebuilt nightly); **Himalayas** (remote roles open to the country
+you live in); and Arbeitnow. Research notes: [docs/source-spike.md](docs/source-spike.md).
+
+The platforms are read side by side, one request a second each, so a full scan takes several minutes in
+the background. A board that had nothing for you is read once a day instead of at every scan.
 
 In the app, **Scan now** (bottom of the sidebar, or Ctrl+R) fetches every enabled source and stores
 new postings; postings that disappear from a source are marked closed. The same scan runs headless,
@@ -142,7 +121,7 @@ The searches themselves are in [seeds/sources.json](seeds/sources.json) (`search
 publish a robots.txt that disallows crawlers. A call made with your own key under the provider's
 terms is not crawling, so these two adapters (and only keyed adapters) do not consult it; the rate
 limits, backoff and timeouts still apply. Keys stay on this computer: they are stored in the
-encrypted database, never synced, never exported, and masked in every error message and log line.
+encrypted database, never exported, and masked in every error message and log line.
 
 For a dry run, which opens no database, pass the key in the environment:
 
@@ -157,19 +136,20 @@ your keys before relying on them.
 
 ## Scoring
 
-Every posting answers two questions, separately. **Can you apply?** Gates check when you are
-free and how long you can stay ("Summer 2027", "6 months"), and whether you can work there (a
-table of countries, remote roles limited to where you do not live, "US persons only"); a posting
-that fails one is **Skip** with that reason, except that an internship is never skipped for its
-dates or length: it waits at **Maybe** with "Check first". **How well does it fit?** A score out of 100: role 45,
-skills 25 (the share of the tools it names that are yours), watchlist company 10, visa help or pay
-10, preferred region and workplace 10. Then **Apply** from 60, **Maybe** from 35, else **Skip**
-(Strictness moves these); something to check first (unclear work authorization, a hard country,
-a place the country table does not know, a GPA asked) holds Apply at Maybe. The detail drawer shows each gate and each part's points.
-Your window, the country table, keyword lists and Strictness can be edited on the **Rules** page,
+Two steps. **First, hard filters**: a posting that is not what you search (a regular job while you
+look for internships, too senior, another field, a region or workplace you did not choose, a
+language you do not work in, "US persons only", "sponsorship is not offered", dates already over)
+is out, with one reason and no score. **Then one score out of 100**, and the label comes straight
+from it, so the two never disagree: **Strong** from 70, **Possible** from 45, the rest is under
+**Hidden**. The parts: role 30, can you work there 25, dates 12 and length 8 (for jobs: experience
+20), skills 15 (the share of the tools it names that are yours), extras 10 (your watchlist, visa
+help, pay). Something you must check first (unclear work authorization, a hard country, dates or a
+length that do not match, a GPA, a posting over a year old) keeps the score just under Strong and
+says what to check. The detail drawer shows every part's points.
+
+The country table, keyword lists and Strictness can be edited in **Settings → Advanced**,
 which re-scores a live preview of your own postings as you edit and re-scores everything when you
-save; **Reset to defaults** goes back to [seeds/rules.json](seeds/rules.json); your role, region
-and remote preferences come from Settings. Postings are re-scored at startup, after every scan and
+save; **Reset to defaults** goes back to [seeds/rules.json](seeds/rules.json). Postings are re-scored at startup, after every scan and
 when a scoring setting changes, in small batches in the background so the window stays responsive
 with tens of thousands of postings. To re-score from the command line (it uses your edited rules too):
 
@@ -184,7 +164,7 @@ After each scan (Scan now or the background schedule), Radar sends one Windows n
 the new postings worth a look, for example "3 new strong matches" with the best three and their
 scores. Clicking it opens Opportunities showing exactly those postings. If Radar's window is in
 front, a short message with **Show** appears instead. **Settings → Notifications → New-match
-alerts** chooses Apply only (the default), Apply and Maybe, a daily summary at 09:00, or off.
+alerts** chooses Strong only (the default), Strong and Possible, a daily summary at 09:00, or off.
 
 Each posting is considered once: closed, dismissed, already-in-pipeline and program postings never
 alert, and a later re-score or another source finding the same posting does not alert again.
@@ -253,9 +233,7 @@ its link, e.g. jobs.ashbyhq.com/photoroom, job-boards.greenhouse.io/datadog, job
 or bunq.recruitee.com, and the platform is picked for you) or a web page to watch for changes, with
 a preview before adding. All four use the platforms' public job-board APIs, without a key.
 
-Radar ships with about 80 sources checked live (`seeds/sources.json`, notes in
-[docs/source-spike.md](docs/source-spike.md)): AI labs and tools, big tech, trading firms and
-European scale-ups whose boards list internships, plus the Arbeitnow aggregator.
+The list shows problems first; type a company's name to find it.
 
 ## Outreach
 
@@ -294,7 +272,7 @@ folder (UTF-8, opens in Excel; cells that would run as spreadsheet formulas are 
 
 - Nothing leaves your machine except requests to the sources you scan. Every request goes through
   one client that sends a Radar User-Agent, checks robots.txt on each redirect hop, waits a second
-  between requests to the same host and stops reading a response after 10 MB. The one exception to
+  between requests to the same host and stops reading a response after 25 MB. The one exception to
   robots.txt is a job search API called with your own key (see Job search APIs above).
 - The window is sandboxed with context isolation and a strict Content Security Policy; it cannot
   navigate away, open other windows or request permissions (camera, location, notifications from

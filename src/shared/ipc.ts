@@ -51,8 +51,20 @@ import {
 } from '../core/sources/manage';
 import type { RunRow } from '../core/db/runs';
 import type { OpportunityDetail, OpportunityListItem } from '../core/db/schemas';
+import {
+  opportunityQuerySchema,
+  type OpportunityPage,
+  type OpportunityPageItem,
+  type OpportunityQuery,
+} from '../core/db/opportunity-query';
 import type { ScanSummary, SourceOutcome } from '../core/runner';
-import { settingKeySchema, type SettingKey, type Settings } from '../core/settings/schema';
+import {
+  searchAnswersSchema,
+  settingKeySchema,
+  type SearchAnswers,
+  type SettingKey,
+  type Settings,
+} from '../core/settings/schema';
 
 /**
  * Always answered, locked or not: window chrome and the lock itself. Nothing here reads the
@@ -69,20 +81,6 @@ export const SHELL_CHANNELS = {
   authRecover: 'auth:recover',
   authConfirmRecovery: 'auth:confirm-recovery',
   authLock: 'auth:lock',
-  authCreateAccount: 'auth:create-account',
-  authSignIn: 'auth:sign-in',
-  authGoogle: 'auth:google',
-  authCancel: 'auth:cancel',
-  authEmailConfirmed: 'auth:email-confirmed',
-  authConfirmCode: 'auth:confirm-code',
-  authResendEmail: 'auth:resend-email',
-  authRequestReset: 'auth:request-reset',
-  authSetNewPassword: 'auth:set-new-password',
-  authChoosePassword: 'auth:choose-password',
-  authFinishPasswordChange: 'auth:finish-password-change',
-  authSignOut: 'auth:sign-out',
-  authJoin: 'auth:join',
-  authSkipJoin: 'auth:skip-join',
 } as const;
 
 /** Data channels: registered on unlock, removed on lock. */
@@ -90,6 +88,7 @@ export const IPC_CHANNELS = {
   settingsGetAll: 'settings:get-all',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
+  settingsSaveSearch: 'settings:save-search',
   appOpenExternal: 'app:open-external',
   appNavCounts: 'app:nav-counts',
   dataBackupInfo: 'data:backup-info',
@@ -107,7 +106,6 @@ export const IPC_CHANNELS = {
   outreachDeleteTemplate: 'outreach:delete-template',
   opportunitiesList: 'opportunities:list',
   opportunitiesGet: 'opportunities:get',
-  opportunitiesSearch: 'opportunities:search',
   opportunitiesSetStarred: 'opportunities:set-starred',
   opportunitiesDismiss: 'opportunities:dismiss',
   opportunitiesRestore: 'opportunities:restore',
@@ -144,9 +142,6 @@ export const IPC_CHANNELS = {
   devClearSample: 'dev:clear-sample',
   scanRun: 'scan:run',
   scanStatus: 'scan:status',
-  syncStatus: 'sync:status',
-  syncNow: 'sync:now',
-  syncUseRecoveryKey: 'sync:use-recovery-key',
   copilotCheck: 'copilot:check',
   copilotList: 'copilot:list',
   copilotStatus: 'copilot:status',
@@ -165,74 +160,20 @@ export const IPC_EVENTS = {
   matchAlert: 'app:match-alert',
   authChanged: 'auth:changed',
   windowState: 'window:state-changed',
-  syncChanged: 'sync:changed',
-  /** Rows from another device were written here: pages reload their data. */
-  syncApplied: 'sync:applied',
   copilotChanged: 'copilot:changed',
+  /** Stored postings changed outside a scan (cleanup, re-score): pages reload. */
+  dataChanged: 'app:data-changed',
 } as const;
 
-/** Where the lock stands (main -> page). */
-/** The account this computer's data belongs to (no tokens: those stay in main). */
-export interface AccountInfo {
-  email: string;
-  /** Email users unlock with their account password; Google users with a Radar password. */
-  provider: 'email' | 'google';
-}
-
-/** The account session while unlocked: renewed, waiting for the network, or ended. */
-export type SessionState = 'online' | 'offline' | 'expired';
-
+/** Where the lock stands (main -> page). Everything is local: one password on this computer. */
 export type AuthStatus =
-  /** Accounts off (screenshots, or no .env): first run with a local password only. */
+  /** No password yet. `hasPlainData`: an unencrypted database will be encrypted. */
   | { state: 'setup'; hasPlainData: boolean }
-  /**
-   * Sign in or create an account. `new`: first run. `connect`: data set up before accounts,
-   * unlocked, to be linked. `again`: data linked to `account`, no session (signed out or ended).
-   * `problem`: why the last attempt (or a browser sign-in) failed.
-   */
-  | {
-      state: 'signin';
-      purpose: 'new' | 'connect' | 'again';
-      account: AccountInfo | null;
-      hasPlainData: boolean;
-      problem: string | null;
-    }
-  /** A link was emailed (confirm the address, or reset the password); waiting for it. */
-  | { state: 'check-email'; email: string; purpose: 'signup' | 'reset'; problem: string | null }
-  /** Google sign-in is open in the browser. */
-  | { state: 'browser' }
-  /** First Google sign-in on this computer: choose the password that encrypts the data here. */
-  | { state: 'choose-password'; account: AccountInfo; hasPlainData: boolean }
-  /** Opened from a reset link: a new password, and the recovery key when data exists here. */
-  | { state: 'new-password'; account: AccountInfo; hasData: boolean }
-  /** The account password changed (elsewhere): the recovery key re-encrypts the data here. */
-  | { state: 'password-changed'; account: AccountInfo }
-  /** First sign-in on another computer of an account with synced data: its recovery key. */
-  | { state: 'join'; account: AccountInfo; problem: string | null }
-  /** Unlock with a password. `account` null: data from before accounts (linked after unlock). */
-  | { state: 'locked'; account: AccountInfo | null }
+  | { state: 'locked' }
   /** `recoveryKey` is set until the user confirms they saved it (shown once). */
-  | {
-      state: 'unlocked';
-      recoveryKey: string | null;
-      account: AccountInfo | null;
-      session: SessionState | null;
-    }
-  /** The data cannot be opened (damaged or missing keys.json, accounts not configured). */
+  | { state: 'unlocked'; recoveryKey: string | null }
+  /** The data cannot be opened (damaged or missing keys.json). */
   | { state: 'error'; message: string };
-
-/**
- * End-to-end encrypted sync of the user's own rows (main -> page). `needs-recovery-key`: this
- * computer's data was encrypted before it joined the account; the account's recovery key links it.
- */
-export interface SyncStatus {
-  state: 'off' | 'syncing' | 'synced' | 'offline' | 'signed-out' | 'needs-recovery-key' | 'error';
-  lastSyncedAt: string | null;
-  /** Local changes not uploaded yet. */
-  pending: number;
-  /** Why it is not syncing, or what could not be applied. */
-  message: string | null;
-}
 
 /** New strong matches found by a scan (main -> page). */
 export interface MatchAlertEvent {
@@ -254,6 +195,7 @@ const idsSchema = z.array(z.int().positive()).min(1).max(10_000);
 export const settingsGetAllPayloadSchema = noPayload;
 export const settingsGetPayloadSchema = z.strictObject({ key: settingKeySchema });
 // The value itself is validated per key by the settings store.
+export const settingsSaveSearchPayloadSchema = z.strictObject({ answers: searchAnswersSchema });
 export const settingsSetPayloadSchema = z.strictObject({
   key: settingKeySchema,
   value: z.unknown(),
@@ -267,18 +209,6 @@ export const authRecoverPayloadSchema = z.strictObject({
   recoveryKey: secret,
   newPassword: secret,
 });
-const email = z.email().max(320);
-export const authCredentialsPayloadSchema = z.strictObject({ email, password: secret });
-export const authEmailPayloadSchema = z.strictObject({ email });
-/** The code from a confirmation email (Supabase sends 6 to 10 digits). */
-export const authCodePayloadSchema = z.strictObject({ code: z.string().regex(/^\d{6,10}$/) });
-export const authNewPasswordPayloadSchema = z.strictObject({
-  password: secret,
-  recoveryKey: z.string().max(512),
-});
-export const authRecoveryKeyPayloadSchema = z.strictObject({ recoveryKey: secret });
-export const syncNoPayloadSchema = noPayload;
-export const syncRecoveryKeyPayloadSchema = authRecoveryKeyPayloadSchema;
 /** Only web links leave the app; file:, javascript: and custom schemes are refused. */
 function isWebUrl(value: string): boolean {
   try {
@@ -319,9 +249,8 @@ export const outreachSaveTemplatePayloadSchema = z.strictObject({
 });
 export const outreachDeleteTemplatePayloadSchema = z.strictObject({ id: z.int().positive() });
 export const dataNoPayloadSchema = noPayload;
-export const opportunitiesListPayloadSchema = noPayload;
+export const opportunitiesListPayloadSchema = opportunityQuerySchema;
 export const opportunitiesGetPayloadSchema = z.strictObject({ id: z.int().positive() });
-export const opportunitiesSearchPayloadSchema = z.strictObject({ query: z.string().max(200) });
 export const opportunitiesSetStarredPayloadSchema = z.strictObject({
   ids: idsSchema,
   starred: z.boolean(),
@@ -451,6 +380,9 @@ export type {
   PipelineStatus,
   OpportunityDetail,
   OpportunityListItem,
+  OpportunityPage,
+  OpportunityPageItem,
+  OpportunityQuery,
   ScanSummary,
   SourceOutcome,
 };
@@ -521,38 +453,14 @@ export interface RadarApi {
     lock(): Promise<AuthStatus>;
     /** Lock state changes (also from the tray); returns the unsubscribe function. */
     onChanged(listener: (s: AuthStatus) => void): () => void;
-    /** New account; usually continues with "check your email". */
-    createAccount(email: string, password: string): Promise<AuthStatus>;
-    signIn(email: string, password: string): Promise<AuthStatus>;
-    /** Opens Google sign-in in the browser; the result arrives as a status change. */
-    google(): Promise<AuthStatus>;
-    /** Leaves "check your email" or the browser wait. */
-    cancel(): Promise<AuthStatus>;
-    /** "I've confirmed my email": signs in with the password from the sign-up. */
-    emailConfirmed(): Promise<AuthStatus>;
-    /** The code from the confirmation email, instead of opening its link. */
-    confirmCode(code: string): Promise<AuthStatus>;
-    resendEmail(): Promise<AuthStatus>;
-    /** Emails a reset link. */
-    requestReset(email: string): Promise<AuthStatus>;
-    /** After the reset link: new password, plus the recovery key for data kept here. */
-    setNewPassword(password: string, recoveryKey: string): Promise<AuthStatus>;
-    /** First Google sign-in here: the password that encrypts this computer's data. */
-    choosePassword(password: string): Promise<AuthStatus>;
-    /** The account password changed elsewhere: the recovery key re-encrypts the data. */
-    finishPasswordChange(recoveryKey: string): Promise<AuthStatus>;
-    /** Forgets the session on this computer and locks. */
-    signOut(): Promise<AuthStatus>;
-    /** Another computer of a synced account: the account's recovery key opens its data here. */
-    join(recoveryKey: string): Promise<AuthStatus>;
-    /** No recovery key at hand: start with empty data here (sync waits for the key). */
-    skipJoin(): Promise<AuthStatus>;
   };
   settings: {
     getAll(): Promise<Settings>;
     get<K extends SettingKey>(key: K): Promise<Settings[K]>;
     /** Setting `autostart` also updates the OS login item; `theme` updates the native chrome. */
     set<K extends SettingKey>(key: K, value: Settings[K]): Promise<Settings[K]>;
+    /** The first-launch questions, saved together; a cleanup, re-score and scan follow. */
+    saveSearch(answers: SearchAnswers): Promise<Settings>;
   };
   app: {
     getWindowInfo(): Promise<WindowInfo>;
@@ -560,6 +468,8 @@ export interface RadarApi {
     openExternal(url: string): Promise<void>;
     /** Sidebar counts (same rules as each page). */
     navCounts(newSince: string): Promise<NavCounts>;
+    /** Postings were re-scored or cleaned up; returns the unsubscribe function. */
+    onDataChanged(listener: () => void): () => void;
     /** New-match alerts from scans; returns the unsubscribe function. */
     onMatchAlert(listener: (e: MatchAlertEvent) => void): () => void;
     /** Recolors the native window controls once the page shows `theme` (so they never lead). */
@@ -574,10 +484,8 @@ export interface RadarApi {
     openMail(to: string, subject: string, body: string): Promise<void>;
   };
   opportunities: {
-    /** Open opportunities (not dismissed, not closed), best score first. */
-    list(): Promise<OpportunityListItem[]>;
-    /** Ids matching every word in title, org, location, source or description. */
-    search(query: string): Promise<number[]>;
+    /** One page of open postings: filtered, grouped and sorted by the database. */
+    list(query: OpportunityQuery): Promise<OpportunityPage>;
     /** Full detail for the drawer; rejects if the id does not exist. */
     get(id: number): Promise<OpportunityDetail>;
     setStarred(ids: number[], starred: boolean): Promise<number>;
@@ -674,16 +582,6 @@ export interface RadarApi {
     onProgress(listener: (p: ScanProgress) => void): () => void;
     /** Subscribe to finished scans (from any trigger); returns an unsubscribe function. */
     onFinished(listener: (s: ScanSummary) => void): () => void;
-  };
-  sync: {
-    status(): Promise<SyncStatus>;
-    /** Syncs right away. */
-    now(): Promise<SyncStatus>;
-    /** Links data encrypted before joining to the account (see SyncStatus). */
-    useRecoveryKey(recoveryKey: string): Promise<SyncStatus>;
-    onChanged(listener: (s: SyncStatus) => void): () => void;
-    /** Rows from another device arrived; returns the unsubscribe function. */
-    onApplied(listener: () => void): () => void;
   };
   copilot: {
     /** Finds Claude Code and makes one tiny request with the saved settings (a few seconds). */

@@ -41,7 +41,17 @@ const ComponentsPage = lazy(() =>
   import('../pages/ComponentsPage').then((m) => ({ default: m.ComponentsPage })),
 );
 
-function Page({ route, info, query }: { route: Route; info: WindowInfo | null; query: string }) {
+function Page({
+  route,
+  info,
+  query,
+  go,
+}: {
+  route: Route;
+  info: WindowInfo | null;
+  query: string;
+  go: (r: Route) => void;
+}) {
   if (route === 'opportunities') {
     return <OpportunitiesPage query={query} isPackaged={info?.isPackaged ?? true} />;
   }
@@ -51,8 +61,10 @@ function Page({ route, info, query }: { route: Route; info: WindowInfo | null; q
   if (route === 'programs') return <ProgramsPage />;
   if (route === 'sources') return <SourcesPage />;
   if (route === 'outreach') return <OutreachPage />;
-  if (route === 'rules') return <RulesPage />;
-  if (route === 'settings') return <SettingsPage isPackaged={info?.isPackaged ?? true} />;
+  if (route === 'rules') return <RulesPage onBack={() => go('settings')} />;
+  if (route === 'settings') {
+    return <SettingsPage isPackaged={info?.isPackaged ?? true} onOpenRules={() => go('rules')} />;
+  }
   if (route === 'components') {
     return (
       <Suspense fallback={null}>
@@ -178,7 +190,7 @@ export function AppShell({ info }: { info: WindowInfo | null }) {
             <SearchField
               ref={searchRef}
               aria-label="Search"
-              placeholder="Search roles, companies, sources"
+              placeholder="Search roles, companies, places"
               shortcut={shortcutLabel(info?.platform, 'K')}
               className="ml-auto max-w-(--search-max) flex-1"
               value={query}
@@ -219,7 +231,7 @@ export function AppShell({ info }: { info: WindowInfo | null }) {
             ref={contentRef}
             className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-8 pt-7 pb-12"
           >
-            <Page route={route} info={info} query={query} />
+            <Page route={route} info={info} query={query} go={go} />
           </main>
 
           <ToastViewport />

@@ -1,12 +1,15 @@
 // Loads seeds/sources.json into the sources table. Idempotent: matched on (kind, name); config,
-// URL and notes are refreshed; pending seeds are stored disabled. Sources not in the file
-// (added by hand later) are left alone.
+// URL and notes are refreshed; pending seeds are stored disabled. A seed that left the file (its
+// board was taken down) is turned off and its postings closed; sources the user added are left
+// alone.
 import type Database from 'better-sqlite3-multiple-ciphers';
-import type { SeedSource } from './seeds';
+import { PAGE_KIND, type SeedSource } from './seeds';
 
 export interface SyncResult {
   inserted: number;
   updated: number;
+  /** Turned off: no longer in the seed file. */
+  retired: number;
 }
 
 export function syncSeedSources(
@@ -46,6 +49,28 @@ export function syncSeedSources(
         inserted += 1;
       }
     }
-    return { inserted, updated };
+    const seeded = new Set(seeds.map((s) => `${s.kind}|${s.name}`));
+    const gone = (
+      db
+        .prepare(
+          `SELECT id, kind, name FROM sources
+            WHERE enabled = 1 AND added_by_user = 0 AND kind NOT IN ('sample', ?)`,
+        )
+        .all(PAGE_KIND) as { id: number; kind: string; name: string }[]
+    ).filter((s) => !seeded.has(`${s.kind}|${s.name}`));
+    const off = db.prepare('UPDATE sources SET enabled = 0, last_error = NULL WHERE id = ?');
+    const close = db.prepare(
+      `UPDATE opportunities SET closed_at = ?
+        WHERE closed_at IS NULL
+          AND id IN (SELECT opportunity_id FROM opportunity_sources WHERE source_id = ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM opportunity_sources os JOIN sources s ON s.id = os.source_id
+             WHERE os.opportunity_id = opportunities.id AND s.enabled = 1)`,
+    );
+    for (const s of gone) {
+      off.run(s.id);
+      close.run(now.toISOString(), s.id);
+    }
+    return { inserted, updated, retired: gone.length };
   })();
 }

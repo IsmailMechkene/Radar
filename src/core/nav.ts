@@ -40,8 +40,11 @@ export function navCounts(
   });
   return {
     newOpportunities: count(
-      `SELECT COUNT(*) FROM opportunities
-        WHERE dismissed_at IS NULL AND closed_at IS NULL AND first_seen_at > ?`,
+      // Same as the page's For you view: hidden postings do not count, a role in several
+      // cities counts once.
+      `SELECT COUNT(DISTINCT COALESCE(group_key, id)) FROM opportunities
+        WHERE dismissed_at IS NULL AND closed_at IS NULL AND first_seen_at > ?
+          AND (verdict IS NULL OR verdict <> 'skip')`,
       opts.newSince,
     ),
     deadlinesDue: dueSoon(deadlines.events, deadlines.followups, opts.now, opts.timeZone).length,

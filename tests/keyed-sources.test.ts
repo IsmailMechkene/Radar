@@ -30,7 +30,6 @@ import {
 import { runScan, scannableSources } from '../src/core/runner';
 import { hasSourceKey, NO_SOURCE_KEYS, type SourceKeys } from '../src/core/settings/schema';
 import { seedDefaultSettings, setSetting } from '../src/core/settings/store';
-import { SYNCED_SETTINGS } from '../src/core/sync/entities';
 import { tempDb } from './helpers';
 
 const fixture = (rel: string) =>
@@ -395,9 +394,8 @@ describe('keyed sources in a scan', () => {
     expect(fetched).toBe(2);
   });
 
-  it('API keys stay on this computer: not synced, not exported', () => {
+  it('API keys stay on this computer: not exported', () => {
     setSetting(t.db, 'sourceKeys', KEYS);
-    expect((SYNCED_SETTINGS as readonly string[]).includes('sourceKeys')).toBe(false);
     const exported = exportJson(t.db, T0);
     expect(exported).not.toContain('adz-secret-123');
     expect(exported).not.toContain('ft-secret-456');

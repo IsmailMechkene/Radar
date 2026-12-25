@@ -2,10 +2,10 @@
 
 export type RingTone = 'green' | 'amber' | 'gray';
 
-/** Design rule: >= 75 green (strong match), >= 55 amber (maybe), otherwise gray. */
+/** Same bands as the labels at normal strictness: Strong green, Possible amber, else gray. */
 export function ringTone(score: number): RingTone {
-  if (score >= 75) return 'green';
-  if (score >= 55) return 'amber';
+  if (score >= 70) return 'green';
+  if (score >= 45) return 'amber';
   return 'gray';
 }
 

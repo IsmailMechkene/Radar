@@ -324,6 +324,28 @@ describe('vault (lock state in main)', () => {
     expect(events).toEqual(['unlocked', 'unlocked', 'locked', 'unlocked']);
   });
 
+  it('opens data that was linked to an online account with the same password, offline', async () => {
+    const first = setup();
+    await first.vault.setup('correct horse');
+    await first.vault.confirmRecoveryKey();
+    await first.vault.lock();
+    const path = join(dir, 'keys.json');
+    const file = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    const account = {
+      userId: '7f9c24e8-3b12-4fef-91e0-5a2d5b7c1a11',
+      email: 'me@example.com',
+      provider: 'email',
+      linkedAt: NOW.toISOString(),
+    };
+    writeFileSync(path, JSON.stringify({ ...file, account }));
+
+    const { vault, opened } = setup();
+    expect(vault.status()).toEqual({ state: 'locked' });
+    expect(await vault.unlock('correct horse')).toEqual({ state: 'unlocked', recoveryKey: null });
+    expect(opened[0]).toEqual(first.opened[0]);
+    expect(readKeyFile(dir)).not.toHaveProperty('account');
+  });
+
   it('issues a new recovery key at unlock when the first one was never confirmed', async () => {
     const { vault } = setup();
     const first = await vault.setup(PASSWORD);

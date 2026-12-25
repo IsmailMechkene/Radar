@@ -9,7 +9,13 @@ import {
   normalizeRemoteType,
   toUtcIso,
 } from './normalize';
-import { collect, type Adapter, type AdapterResult, type AdapterSource } from './types';
+import {
+  collect,
+  type Adapter,
+  type AdapterResult,
+  type AdapterSource,
+  type Wanted,
+} from './types';
 
 export const ashbyConfigSchema = z.strictObject({
   /** Job board name from jobs.ashbyhq.com/<board>, case-sensitive (e.g. "DeepL", "mistral.ai"). */
@@ -48,24 +54,36 @@ function location(job: z.output<typeof jobSchema>): string | null {
   return all.length ? [...new Set(all)].join(' · ') : null;
 }
 
-/** Pure parser for a job-board payload (used by tests with recorded fixtures). */
-export function parseAshby(payload: unknown, config: AshbyConfig): AdapterResult {
+/**
+ * Pure parser for a job-board payload (used by tests with recorded fixtures). The text of a
+ * posting `wanted` says no to is not read: it is most of the work, and it is not stored.
+ */
+export function parseAshby(
+  payload: unknown,
+  config: AshbyConfig,
+  wanted: Wanted = () => true,
+): AdapterResult {
   const { jobs } = payloadSchema.parse(payload);
   return collect(
     jobs,
     (raw) => {
       const job = jobSchema.parse(raw);
       if (job.isListed === false) return null; // unlisted: "only available via direct link"
-      const description = job.descriptionPlain?.trim()
-        ? job.descriptionPlain.trim()
-        : job.descriptionHtml
-          ? htmlToText(job.descriptionHtml)
-          : null;
+      const title = job.title.trim();
+      const opportunity_type = guessOpportunityType({ employmentType: job.employmentType, title });
+      const read = wanted({ title, opportunity_type });
+      const description = !read
+        ? null
+        : job.descriptionPlain?.trim()
+          ? job.descriptionPlain.trim()
+          : job.descriptionHtml
+            ? htmlToText(job.descriptionHtml)
+            : null;
       const loc = location(job);
       return {
         external_id: job.id,
         org: config.org,
-        title: job.title.trim(),
+        title,
         location: loc,
         remote_type: normalizeRemoteType({
           workplaceType: job.workplaceType,
@@ -77,11 +95,8 @@ export function parseAshby(payload: unknown, config: AshbyConfig): AdapterResult
         description,
         posted_at: toUtcIso(job.publishedAt),
         deadline_text: findDeadlineSentence(description),
-        opportunity_type: guessOpportunityType({
-          employmentType: job.employmentType,
-          title: job.title,
-        }),
-        language: guessLanguage(`${job.title}\n${description ?? ''}`),
+        opportunity_type,
+        language: read ? guessLanguage(`${title}\n${description ?? ''}`) : 'unknown',
         raw,
       };
     },
@@ -95,8 +110,8 @@ export function parseAshby(payload: unknown, config: AshbyConfig): AdapterResult
 export const ashbyAdapter: Adapter<AshbyConfig> = {
   kind: 'ashby',
   configSchema: ashbyConfigSchema,
-  async fetchItems(source: AdapterSource, { http }) {
+  async fetchItems(source: AdapterSource, { http, wanted }) {
     const config = ashbyConfigSchema.parse(source.config);
-    return parseAshby(await http.getJson(ashbyBoardUrl(config.board)), config);
+    return parseAshby(await http.getJson(ashbyBoardUrl(config.board)), config, wanted);
   },
 };

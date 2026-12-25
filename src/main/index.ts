@@ -9,14 +9,13 @@ import {
   Notification,
   clipboard,
   powerMonitor,
-  safeStorage,
   session as electronSession,
   shell,
   Tray,
   type BrowserWindowConstructorOptions,
 } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncReminders } from '../core/reminders/store';
 import { release, tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -33,12 +32,12 @@ import type { RescoreResult } from '../core/rules/rescore';
 import { zonedParts } from '../core/time';
 import type { Rules } from '../core/rules/schema';
 import { effectiveRules } from '../core/rules/store';
-import { SCORING_SETTING_KEYS } from '../core/rules/profile';
+import { SCOPE_SETTING_KEYS, SCORING_SETTING_KEYS } from '../core/rules/profile';
 import { parseRules } from '../core/rules/schema';
-import { getSetting, seedDefaultSettings } from '../core/settings/store';
+import { getAllSettings, getSetting, seedDefaultSettings } from '../core/settings/store';
 import { parseSeedSources } from '../core/sources/seeds';
 import { syncSeedSources } from '../core/sources/sync';
-import { IPC_EVENTS, type AuthStatus, type WindowInfo } from '../shared/ipc';
+import { IPC_EVENTS, type WindowInfo } from '../shared/ipc';
 import {
   WINDOW_BACKGROUND,
   type ResolvedTheme,
@@ -48,20 +47,10 @@ import {
 } from '../shared/theme';
 import { registerIpcHandlers, registerShellHandlers } from './ipc';
 import { createVault, type Vault } from './vault';
-import { createAuth, type Auth } from './auth';
-import { CALLBACK_URL, startCallbackServer } from './account/callback-server';
-import {
-  createSupabaseAccount,
-  createSupabaseClient,
-  type AccountService,
-} from './account/service';
-import { createSupabaseRemote, type AccountRemote } from './account/remote';
-import { createSyncService, type SyncService } from './sync';
+import { CLEANUP_BACKUP_NAME } from '../core/cleanup';
+import { fillDerived } from '../core/derived';
 import { createPasses, type Passes } from './passes';
-import type { SyncResult } from '../core/sync/engine';
-import { relinkPipeline } from '../core/sync/entities';
-import { quietly } from '../core/sync/state';
-import { createSessionStore } from './account/session-store';
+import { relinkPipeline } from '../core/db/pipeline';
 import { prepareEncryptedDatabase } from '../core/vault/encrypt';
 import { applyAutostart, createLifecycle, type WindowKind } from './lifecycle';
 import { createScanService, type ScanService } from './scan';
@@ -105,13 +94,13 @@ const lifecycle = createLifecycle({
   createWindow,
   // The login window until unlocked and the recovery key is saved; then the app window.
   windowKind: () => {
-    const s = auth?.status();
+    const s = vault?.status();
     return s?.state === 'unlocked' && !s.recoveryKey ? 'app' : 'lock';
   },
   lock: {
-    available: () => auth?.status().state === 'unlocked',
+    available: () => vault?.status().state === 'unlocked',
     run: () =>
-      void auth?.lock().catch((err: unknown) => console.error('[radar] lock failed:', err)),
+      void vault?.lock().catch((err: unknown) => console.error('[radar] lock failed:', err)),
   },
 });
 
@@ -365,7 +354,7 @@ async function rescoreJob(
     if (scope === 'all') scoredDay = localDay(database, now);
     const v = r.byVerdict;
     console.log(
-      `[radar] re-scored ${r.scored}${scope === 'changed' ? ' changed' : ''} (${why}): ${v.apply} apply, ${v.maybe} maybe, ${v.skip} skip`,
+      `[radar] re-scored ${r.scored}${scope === 'changed' ? ' changed' : ''} (${why}): ${v.apply} strong, ${v.maybe} possible, ${v.skip} hidden`,
     );
     return r;
   } catch (err) {
@@ -375,8 +364,9 @@ async function rescoreJob(
 }
 
 /** Scores depend on the date (posting age, days to the deadline): once a day, redo them all. */
-function dailyRescore(database: Database.Database): Promise<void> {
-  if (scoredDay === localDay(database, new Date())) return Promise.resolve();
+async function dailyRescore(database: Database.Database): Promise<void> {
+  await jobs; // at startup the first pass is still running, and it counts for today
+  if (!activeRules || scoredDay === localDay(database, new Date())) return;
   return rescoreQuietly(database, 'new day');
 }
 
@@ -397,7 +387,9 @@ function syncSeeds(database: Database.Database): void {
   try {
     const raw = JSON.parse(readFileSync(join(app.getAppPath(), 'seeds', 'sources.json'), 'utf8'));
     const r = syncSeedSources(database, parseSeedSources(raw), new Date());
-    console.log(`[radar] sources synced from seeds: ${r.inserted} new, ${r.updated} updated`);
+    console.log(
+      `[radar] sources synced from seeds: ${r.inserted} new, ${r.updated} updated, ${r.retired} turned off`,
+    );
   } catch (err) {
     console.error('[radar] could not sync seeds/sources.json:', err);
   }
@@ -559,14 +551,11 @@ interface Session {
   database: Database.Database;
   scan: ScanService;
   scheduler: Scheduler;
-  sync: SyncService | null;
   copilot: CopilotService;
   unregisterIpc: () => void;
 }
 let session: Session | null = null;
 let vault: Vault | null = null;
-/** The account's encrypted store (null: accounts off). */
-let accountRemote: AccountRemote | null = null;
 
 /** Re-plans reminders after pipeline rows, deadlines or programs changed. */
 function remindersChanged(database: Database.Database): void {
@@ -577,31 +566,64 @@ function remindersChanged(database: Database.Database): void {
   }
 }
 
-/** A setting changed (here or on another device): what depends on it follows. */
+/** False until the first-launch questions are answered: no scan or cleanup runs before that. */
+const searchReady = (database: Database.Database): boolean =>
+  getAllSettings(database).onboardedAt !== null;
+
+/** Removes stored postings outside the search. The first time, a full backup is written first. */
+function cleanUp(database: Database.Database, why: string): Promise<void> {
+  return queued(async () => {
+    const p = passes;
+    if (!p || !searchReady(database)) return;
+    try {
+      const folder = getSetting(database, 'backupFolder') ?? defaultBackupFolder();
+      const out = await p.run({ kind: 'cleanup', backupFile: join(folder, CLEANUP_BACKUP_NAME) });
+      if (out.kind !== 'cleanup') throw new Error(`Unexpected pass result: ${out.kind}`);
+      const r = out.result;
+      if (r.backup) console.log(`[radar] backup before cleanup: ${r.backup}`);
+      if (r.removed)
+        console.log(`[radar] removed ${r.removed} postings outside your search (${why})`);
+    } catch (err) {
+      console.error(`[radar] cleanup failed (${why}):`, err);
+    }
+  });
+}
+
+/**
+ * Internships, jobs or both changed (or were chosen for the first time): what is stored follows,
+ * boards that had nothing are due again, and a scan fetches what is now wanted.
+ */
+async function searchChanged(database: Database.Database, why: string): Promise<void> {
+  database.prepare('UPDATE sources SET last_kept = NULL').run();
+  await cleanUp(database, why);
+  await rescoreQuietly(database, why);
+  broadcast(IPC_EVENTS.dataChanged, null);
+  const s = session;
+  if (!s || s.database !== database || !searchReady(database)) return;
+  if (s.scan.status().running) {
+    scanAgain = true; // the running scan started with the old answers
+    return;
+  }
+  await s.scan.run('manual').catch((err: unknown) => {
+    console.error(`[radar] scan (${why}) failed:`, err);
+  });
+}
+let scanAgain = false;
+
+/** A setting changed: what depends on it follows. */
 function settingChanged(database: Database.Database, key: string): void {
   if (key === 'timezone') {
     // Local calendar days moved: expected program dates and parsed deadlines follow.
     syncPrograms(database);
     void refreshDeadlines(database, 'setting timezone');
     void rescoreQuietly(database, 'setting timezone');
+  } else if ((SCOPE_SETTING_KEYS as readonly string[]).includes(key)) {
+    void searchChanged(database, `setting ${key}`);
   } else if ((SCORING_SETTING_KEYS as readonly string[]).includes(key)) {
-    void rescoreQuietly(database, `setting ${key}`);
+    void rescoreQuietly(database, `setting ${key}`).then(() =>
+      broadcast(IPC_EVENTS.dataChanged, null),
+    );
   }
-}
-
-/** Rows from another device were written: refresh what depends on them, then the pages. */
-function syncApplied(database: Database.Database, r: SyncResult): void {
-  if (r.changed.has('pipeline') || r.changed.has('manual') || r.changed.has('program')) {
-    remindersChanged(database);
-  }
-  if (r.changed.has('rules')) {
-    void queued(() => {
-      applyRules(database);
-      return rescoreJob(database, 'rules synced');
-    }).catch(() => undefined); // logged by rescoreJob
-  }
-  for (const key of r.settings) settingChanged(database, key);
-  broadcast(IPC_EVENTS.syncApplied, null);
 }
 
 /**
@@ -617,7 +639,6 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
   if (prepared.cleanedUp) console.log('[radar] removed a plain copy left by an interrupted run');
   const database = openDatabase(dbPath, dataKey);
   let unregisterIpc: (() => void) | null = null;
-  let syncService: SyncService | null = null;
   try {
     const result = migrate(database);
     const seeded = seedDefaultSettings(database);
@@ -629,8 +650,7 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
     nativeTheme.themeSource = getSetting(database, 'theme');
     syncSeeds(database);
     syncPrograms(database);
-    // Every device inserts the same defaults: not a change to sync.
-    quietly(database, () => ensureDefaultTemplates(database, new Date()));
+    ensureDefaultTemplates(database, new Date());
     defaultRules = loadDefaultRules();
     applyRules(database);
     passes = createPasses({
@@ -639,7 +659,10 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
       key: dataKey,
       workerFile: join(__dirname, 'passes-worker.js'),
     });
+    const filled = fillDerived(database);
+    if (filled) console.log(`[radar] countries and groups filled for ${filled} postings`);
     // Queued, not awaited: the window opens while stored rows are refreshed.
+    void cleanUp(database, 'startup');
     void refreshDeadlines(database, 'startup');
     void rescoreQuietly(database, 'startup');
     const http = createHttpClient();
@@ -663,21 +686,31 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
       http,
       onProgress: (p) => broadcast(IPC_EVENTS.scanProgress, p),
       afterScan: async () => {
-        // Pipeline rows synced from another device link to postings this scan found.
-        quietly(database, () => relinkPipeline(database));
+        // Pipeline rows whose posting had been removed link to it again when it is back.
+        relinkPipeline(database);
         await refreshDeadlines(database, 'after scan', 'changed');
         await rescoreQuietly(database, 'after scan', 'changed');
+      },
+      duringScan: async () => {
+        await refreshDeadlines(database, 'during scan', 'changed');
+        await rescoreQuietly(database, 'during scan', 'changed');
+        broadcast(IPC_EVENTS.dataChanged, null);
       },
       onFinished: (summary) => {
         broadcast(IPC_EVENTS.scanFinished, summary);
         deliverMatchAlerts(database);
         copilot.afterScan();
+        if (scanAgain) {
+          scanAgain = false;
+          setImmediate(() => void searchChanged(database, 'search changed during a scan'));
+        }
       },
     });
     if (!SHOT_MODE) applyAutostart(app, getSetting(database, 'autostart'));
     const scheduler = createScheduler({
       db: database,
       scan: { run: (trigger) => scan.run(trigger), status: () => scan.status() },
+      ready: () => searchReady(database),
       watchPages: async () => {
         await watchPages(database, { http, now: new Date() });
       },
@@ -686,20 +719,6 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
       deliverMatches: () => deliverMatchAlerts(database),
       dailyRescore: () => dailyRescore(database),
     });
-    const v = vault;
-    syncService =
-      accountRemote && v && !SHOT_MODE
-        ? createSyncService({
-            db: database,
-            remote: accountRemote,
-            linked: () => v.account() !== null,
-            recoveryInfo: () => v.recoveryInfo(),
-            dataKey,
-            adoptRecoveryKey: (recoveryKey) => v.adoptRecoveryKey(recoveryKey),
-            onApplied: (r) => syncApplied(database, r),
-            onStatus: (s) => broadcast(IPC_EVENTS.syncChanged, s),
-          })
-        : null;
     unregisterIpc = registerIpcHandlers({
       ipcMain,
       db: database,
@@ -807,12 +826,11 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
       },
       onRemindersChanged: () => remindersChanged(database),
       onSettingChanged: (key) => settingChanged(database, key),
-      sync: syncService,
+      onSearchChanged: () => void searchChanged(database, 'search questions answered'),
     });
-    session = { database, scan, scheduler, sync: syncService, copilot, unregisterIpc };
+    session = { database, scan, scheduler, copilot, unregisterIpc };
   } catch (err) {
     unregisterIpc?.();
-    await syncService?.stop();
     await jobs; // startup re-scoring may already be queued on this database
     await closePasses();
     database.close();
@@ -820,7 +838,6 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
   }
   // Hourly tick and now (startup catch-up); wake from sleep ticks too (see startShell).
   if (!SHOT_MODE) session.scheduler.start();
-  session.sync?.start();
 }
 
 /** Ends the passes worker (its connection closes first). */
@@ -836,7 +853,6 @@ async function stopUnlocked(): Promise<void> {
   if (!s) return;
   session = null;
   s.unregisterIpc();
-  await s.sync?.stop();
   await s.scheduler.stop();
   await s.scan.stop();
   await s.copilot.stop();
@@ -848,29 +864,16 @@ async function stopUnlocked(): Promise<void> {
   console.log('[radar] locked: database closed');
 }
 
-let auth: Auth | null = null;
-let lastAuthState: AuthStatus['state'] | null = null;
-
 /**
- * The Supabase account service and encrypted store from .env (MAIN_VITE_SUPABASE_URL / _KEY), or
- * why there is none. Screenshots run without accounts. Tokens are kept by main, encrypted with
- * safeStorage.
+ * Radar used to keep a sign-in session for its online account here. There are no accounts any
+ * more, so the leftover tokens are deleted.
  */
-function accountService(): { account: AccountService; remote: AccountRemote } | string | null {
-  if (SHOT_MODE) return null;
-  const url = import.meta.env.MAIN_VITE_SUPABASE_URL;
-  const key = import.meta.env.MAIN_VITE_SUPABASE_KEY;
-  if (!url || !key) {
-    return 'Radar needs its account settings: copy .env.example to .env and fill in the Supabase URL and key.';
+function removeAccountSession(dataDir: string): void {
+  try {
+    rmSync(join(dataDir, 'session.bin'), { force: true });
+  } catch (err) {
+    console.warn('[radar] could not delete the old sign-in session:', err);
   }
-  const storage = createSessionStore(join(app.getPath('userData'), 'session.bin'), {
-    available: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (plain) => safeStorage.encryptString(plain),
-    decrypt: (data) => safeStorage.decryptString(data),
-  });
-  const config = { url, key, storage, redirectTo: CALLBACK_URL };
-  const client = createSupabaseClient(config);
-  return { account: createSupabaseAccount(config, client), remote: createSupabaseRemote(client) };
 }
 
 function refreshTray(): void {
@@ -885,38 +888,18 @@ function startShell(): void {
   );
   electronSession.defaultSession.setPermissionCheckHandler(() => false);
 
-  vault = createVault({
+  const v = createVault({
     dataDir: app.getPath('userData'),
     open: startUnlocked,
     close: stopUnlocked,
-    onChange: () => auth?.notify(),
-  });
-  const service = accountService();
-  accountRemote = service && typeof service !== 'string' ? service.remote : null;
-  let syncReady = false;
-  const v = createAuth({
-    vault,
-    account: service && typeof service !== 'string' ? service.account : null,
-    remote: accountRemote,
-    unavailable: typeof service === 'string' ? service : undefined,
-    startCallbackServer: (onResult) => startCallbackServer(onResult),
-    openExternal: (url) => shell.openExternal(url),
     onChange: (status) => {
       refreshTray();
       broadcast(IPC_EVENTS.authChanged, status);
       lifecycle.syncWindowKind();
-      // A browser sign-in or email link finished: bring Radar back in front of the browser.
-      const waited = lastAuthState === 'browser' || lastAuthState === 'check-email';
-      if (waited && status.state !== lastAuthState) lifecycle.showWindow();
-      lastAuthState = status.state;
-      // Signed in and in the app: sync now rather than at the next minute.
-      const ready =
-        status.state === 'unlocked' && !status.recoveryKey && status.session === 'online';
-      if (ready && !syncReady) void session?.sync?.now();
-      syncReady = ready;
     },
   });
-  auth = v;
+  vault = v;
+  removeAccountSession(app.getPath('userData'));
   registerShellHandlers({
     ipcMain,
     windowInfo,
@@ -957,7 +940,6 @@ function startShell(): void {
   app.on('activate', () => lifecycle.showWindow());
   powerMonitor.on('resume', () => {
     void session?.scheduler.tick('resume');
-    void session?.sync?.now();
   });
 }
 
@@ -972,7 +954,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => lifecycle.handleBeforeQuit());
   app.on('will-quit', () => {
-    void auth?.dispose();
     void session?.scheduler.stop();
     tray?.destroy();
     session?.database.close();

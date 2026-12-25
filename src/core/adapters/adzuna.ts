@@ -132,6 +132,7 @@ const MIN_INTERVAL_MS = 2500;
 
 export const adzunaAdapter: Adapter<AdzunaConfig> = {
   kind: 'adzuna',
+  aggregator: true,
   needsKey: 'adzuna',
   minHoursBetweenScans: 24,
   configSchema: adzunaConfigSchema,

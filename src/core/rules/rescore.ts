@@ -58,7 +58,8 @@ function rescoreChunks(
           return [null, null, null, null, deadline, row.id, row.revision] as const;
         }
         const r = scoreOpportunity(row, rules, profile, now);
-        if (!Number.isFinite(r.score)) throw new Error('Score must be a finite number');
+        if (r.score !== null && !Number.isFinite(r.score))
+          throw new Error('Score must be a finite number');
         const verdict = verdictSchema.parse(r.verdict);
         const breakdown = scoreBreakdownSchema.parse(r.breakdown);
         const notes = [r.eligibilityNotes, deadline].filter(Boolean).join('\n') || null;

@@ -1,5 +1,11 @@
-// Pure view logic for the Opportunities page: deadline chips, views, filters, sorting, "new"
-// detection and the copy-for-review text. Unit tested; no DOM or React.
+// Pure view logic for the Opportunities page: deadline chips, views, the list query and the
+// copy-for-review text. Filtering and sorting happen in the database (opportunity-query.ts). Unit tested; no DOM or React.
+import {
+  CLOSING_SOON_DAYS,
+  type OpportunityQuery,
+  type SortId,
+  type ViewId,
+} from '../../../core/db/opportunity-query';
 import type { OpportunityDetail, OpportunityListItem, ScoreSignal } from '../../../core/db/schemas';
 import { calendarDaysBetween, formatLongDate, formatShortDate } from './dates';
 
@@ -12,11 +18,6 @@ export interface Ctx {
   timeZone: string;
   /** Items first seen after this instant count as new. */
   newSince: string;
-  /**
-   * Ids matching the search (main-process search, descriptions included). Null while it is on
-   * its way: then title, org, location and source are matched here.
-   */
-  searchIds?: ReadonlySet<number> | null;
 }
 
 // ---------- deadline chip (design `chip()`) ----------
@@ -79,31 +80,19 @@ export function deadlineChip(
 
 // ---------- views and filters ----------
 
-export const VIEWS = [
-  { id: 'all', label: 'All' },
-  { id: 'strong', label: 'Strong matches' },
-  { id: 'soon', label: 'Closing soon' },
-  { id: 'remote', label: 'Remote' },
+export const VIEWS: readonly { id: ViewId; label: string }[] = [
+  { id: 'foryou', label: 'For you' },
+  { id: 'strong', label: 'Strong' },
   { id: 'starred', label: 'Starred' },
-] as const;
-export type ViewId = (typeof VIEWS)[number]['id'];
-
-export const DEADLINE_WINDOWS = [
-  { id: '7', label: 'Closing within 7 days' },
-  { id: '14', label: 'Closing within 14 days' },
-  { id: '30', label: 'Closing within 30 days' },
-  { id: 'has', label: 'Has deadline' },
-  { id: 'none', label: 'No deadline' },
-] as const;
-export type DeadlineWindow = (typeof DEADLINE_WINDOWS)[number]['id'];
-
-export const SCORE_FLOORS = [40, 60, 75] as const;
+  { id: 'hidden', label: 'Hidden' },
+];
+export type { ViewId, SortId };
 
 export const VERDICT_LABELS: Record<Verdict, string> = {
-  apply: 'Apply',
-  maybe: 'Maybe',
+  apply: 'Strong',
+  maybe: 'Possible',
   needs_review: 'Needs review',
-  skip: 'Skip',
+  skip: 'Hidden',
 };
 
 export const REMOTE_LABELS: Record<RemoteType, string> = {
@@ -114,43 +103,45 @@ export const REMOTE_LABELS: Record<RemoteType, string> = {
 };
 
 export interface Filters {
-  verdicts: Verdict[];
-  minScore: number | null;
-  remote: RemoteType[];
-  locations: string[];
-  sources: string[];
-  deadline: DeadlineWindow | null;
+  country: string | null;
+  remoteOnly: boolean;
+  closingSoon: boolean;
   newOnly: boolean;
   /** Exactly these postings (opened from a new-match alert). */
   matches: number[] | null;
 }
 
 export const NO_FILTERS: Filters = {
-  verdicts: [],
-  minScore: null,
-  remote: [],
-  locations: [],
-  sources: [],
-  deadline: null,
+  country: null,
+  remoteOnly: false,
+  closingSoon: false,
   newOnly: false,
   matches: null,
 };
 
-export function activeFilterCount(f: Filters): number {
-  return (
-    (f.verdicts.length ? 1 : 0) +
-    (f.minScore !== null ? 1 : 0) +
-    (f.remote.length ? 1 : 0) +
-    (f.locations.length ? 1 : 0) +
-    (f.sources.length ? 1 : 0) +
-    (f.deadline ? 1 : 0) +
-    (f.newOnly ? 1 : 0) +
-    (f.matches ? 1 : 0)
-  );
-}
+export const anyFilter = (f: Filters): boolean =>
+  f.country !== null || f.remoteOnly || f.closingSoon || f.newOnly || f.matches !== null;
 
-export function isNew(item: Pick<Item, 'first_seen_at'>, ctx: Pick<Ctx, 'newSince'>): boolean {
-  return item.first_seen_at > ctx.newSince;
+/** What the page asks the database for. */
+export function listQuery(o: {
+  view: ViewId;
+  filters: Filters;
+  search: string;
+  sort: SortId;
+  limit: number;
+  newSince: string;
+}): OpportunityQuery {
+  return {
+    view: o.view,
+    country: o.filters.country,
+    remoteOnly: o.filters.remoteOnly,
+    closingSoon: o.filters.closingSoon,
+    newSince: o.filters.newOnly ? o.newSince : null,
+    ids: o.filters.matches,
+    search: o.search,
+    sort: o.sort,
+    limit: o.limit,
+  };
 }
 
 /** First visit: the last 3 days count as new. */
@@ -158,190 +149,28 @@ export function newSinceFor(lastSeenAt: string | null, now: Date): string {
   return lastSeenAt ?? new Date(now.getTime() - 3 * 86_400_000).toISOString();
 }
 
-function inWindow(days: number | null, max: number): boolean {
-  return days !== null && days >= 0 && days <= max;
-}
-
-export function matchesView(item: Item, view: ViewId, ctx: Ctx): boolean {
-  switch (view) {
-    case 'all':
-      return true;
-    case 'strong':
-      return item.verdict === 'apply';
-    case 'soon':
-      return inWindow(daysUntilDeadline(item, ctx), 14);
-    case 'remote':
-      return item.remote_type === 'remote';
-    case 'starred':
-      return item.starred;
-  }
-}
-
-export function matchesDeadline(item: Item, w: DeadlineWindow, ctx: Ctx): boolean {
-  if (w === 'has') return item.deadline_at !== null;
-  if (w === 'none') return item.deadline_at === null;
-  return inWindow(daysUntilDeadline(item, ctx), Number(w));
-}
-
-/**
- * Every word of the query must appear in title, org, location, source or description. The list
- * has no descriptions; `searchIds` (from the main process) covers them when present.
- */
-export function matchesQuery(
-  item: Item,
-  query: string,
-  searchIds?: ReadonlySet<number> | null,
-): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  if (searchIds) return searchIds.has(item.id);
-  const hay = [item.title, item.org, item.location, item.source_name]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  return words.every((w) => hay.includes(w));
-}
-
-type FilterKey = keyof Filters;
-
-/** Applies view, filters and query. `except` skips one filter (for counts inside its menu). */
-export function applyFilters(
-  items: readonly Item[],
-  view: ViewId,
-  f: Filters,
-  query: string,
-  ctx: Ctx,
-  except?: FilterKey,
-): Item[] {
-  return items.filter(
-    (i) =>
-      matchesView(i, view, ctx) &&
-      (except === 'verdicts' ||
-        !f.verdicts.length ||
-        (i.verdict !== null && f.verdicts.includes(i.verdict))) &&
-      (except === 'minScore' || f.minScore === null || (i.score ?? -1) >= f.minScore) &&
-      (except === 'remote' || !f.remote.length || f.remote.includes(i.remote_type)) &&
-      (except === 'locations' || !f.locations.length || f.locations.includes(i.location ?? '')) &&
-      (except === 'sources' || !f.sources.length || f.sources.includes(i.source_name)) &&
-      (except === 'deadline' || !f.deadline || matchesDeadline(i, f.deadline, ctx)) &&
-      (except === 'newOnly' || !f.newOnly || isNew(i, ctx)) &&
-      (except === 'matches' || !f.matches || f.matches.includes(i.id)) &&
-      matchesQuery(i, query, ctx.searchIds),
-  );
-}
-
-/** Count per saved view with the current filters and query applied. */
-export function viewCounts(
-  items: readonly Item[],
-  f: Filters,
-  query: string,
-  ctx: Ctx,
-): Record<ViewId, number> {
-  const base = applyFilters(items, 'all', f, query, ctx);
-  return Object.fromEntries(
-    VIEWS.map((v) => [v.id, base.filter((i) => matchesView(i, v.id, ctx)).length]),
-  ) as Record<ViewId, number>;
-}
-
-/** Distinct values with counts, most common first (location and source menus). */
-export function valueCounts(
-  values: readonly (string | null)[],
-): { value: string; count: number }[] {
-  const m = new Map<string, number>();
-  for (const v of values) if (v) m.set(v, (m.get(v) ?? 0) + 1);
-  return [...m]
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
-}
-
-// ---------- sorting ----------
-
-export const SORTS = [
-  { id: 'score', label: 'Score' },
+export const SORTS: readonly { id: SortId; label: string }[] = [
+  { id: 'score', label: 'Best match' },
   { id: 'deadline', label: 'Deadline' },
   { id: 'newest', label: 'Newest' },
-  { id: 'posted', label: 'Posted' },
-] as const;
-export type SortId = (typeof SORTS)[number]['id'];
+];
 
-const byNewest = (a: Item, b: Item) => b.first_seen_at.localeCompare(a.first_seen_at);
-/** A known deadline before none; the earlier one first. */
-const byDeadline = (a: Item, b: Item) =>
-  a.deadline_at === b.deadline_at
-    ? 0
-    : !a.deadline_at
-      ? 1
-      : !b.deadline_at
-        ? -1
-        : a.deadline_at.localeCompare(b.deadline_at);
-/** Not scored yet sits between Maybe and Skip. */
-const VERDICT_RANK: Record<string, number> = { apply: 0, maybe: 1, needs_review: 1, skip: 3 };
-const verdictRank = (i: Item) => (i.verdict ? (VERDICT_RANK[i.verdict] ?? 2) : 2);
-
-/** Within a verdict, a deadline this close comes before a better fit (Score sort). */
-export const URGENT_DAYS = 14;
-
-export function sortItems(items: readonly Item[], sort: SortId, now: Date = new Date()): Item[] {
-  const out = [...items];
-  const soon = now.getTime() + URGENT_DAYS * 86_400_000;
-  const urgent = (i: Item) =>
-    i.deadline_at && Date.parse(i.deadline_at) >= now.getTime() && Date.parse(i.deadline_at) <= soon
-      ? 0
-      : 1;
-  switch (sort) {
-    case 'score':
-      // Verdict first: Apply, then Maybe, then Skip, which keeps its real score for review. Within
-      // a verdict, deadlines in the next URGENT_DAYS first, then the fit score, the nearer
-      // deadline, the newest.
-      return out.sort(
-        (a, b) =>
-          verdictRank(a) - verdictRank(b) ||
-          urgent(a) - urgent(b) ||
-          (b.score ?? -1) - (a.score ?? -1) ||
-          byDeadline(a, b) ||
-          byNewest(a, b),
-      );
-    case 'deadline':
-      return out.sort((a, b) => {
-        if (a.deadline_at === b.deadline_at) return (b.score ?? -1) - (a.score ?? -1);
-        if (!a.deadline_at) return 1;
-        if (!b.deadline_at) return -1;
-        return a.deadline_at.localeCompare(b.deadline_at);
-      });
-    case 'newest':
-      return out.sort(byNewest);
-    case 'posted':
-      return out.sort((a, b) =>
-        (b.posted_at ?? b.first_seen_at).localeCompare(a.posted_at ?? a.first_seen_at),
-      );
-  }
+/** "Paris, France" or "Paris, France +3 places" for a role posted in several places. */
+export function placeLine(item: { location: string | null; ids: readonly number[] }): string {
+  const more = item.ids.length - 1;
+  const first = item.location ?? '—';
+  return more > 0 ? `${first} +${more} place${more === 1 ? '' : 's'}` : first;
 }
 
-// ---------- empty state ----------
-
-/** One sentence explaining why nothing matches, e.g. "No Apply roles closing within 7 days in Berlin." */
+/** One sentence explaining why nothing matches, e.g. "No strong roles in France." */
 export function describeEmpty(view: ViewId, f: Filters, query: string): string {
-  const verdicts = f.verdicts.map((v) => VERDICT_LABELS[v]).join(' or ');
-  const parts = [`No ${verdicts ? `${verdicts} ` : ''}roles`];
+  const parts = [
+    view === 'strong' ? 'No strong roles' : view === 'hidden' ? 'No hidden roles' : 'No roles',
+  ];
   if (view === 'starred') parts.push('that you starred');
-  if (view === 'remote' || f.remote.length)
-    parts.push(
-      f.remote.length ? `(${f.remote.map((r) => REMOTE_LABELS[r]).join(', ')})` : '(remote)',
-    );
-  if (view === 'soon') parts.push('closing within 14 days');
-  if (f.deadline) {
-    const w = DEADLINE_WINDOWS.find((d) => d.id === f.deadline)!;
-    parts.push(
-      f.deadline === 'has'
-        ? 'with a deadline'
-        : f.deadline === 'none'
-          ? 'without a deadline'
-          : w.label.toLowerCase(),
-    );
-  }
-  if (f.minScore !== null) parts.push(`scoring ${f.minScore} or more`);
-  if (f.locations.length) parts.push(`in ${f.locations.join(', ')}`);
-  if (f.sources.length) parts.push(`from ${f.sources.join(', ')}`);
+  if (f.remoteOnly) parts.push('that are remote');
+  if (f.closingSoon) parts.push(`closing within ${CLOSING_SOON_DAYS} days`);
+  if (f.country) parts.push(`in ${f.country}`);
   if (f.newOnly) parts.push('new since your last visit');
   if (f.matches) parts.push('from the new-match alert');
   if (query.trim()) parts.push(`matching “${query.trim()}”`);
@@ -357,10 +186,10 @@ export const VERDICT_HEADLINES: Record<Verdict, string> = {
   skip: 'Weak match',
 };
 
-/** "Out" when a rule put the posting out, else the verdict's headline. */
+/** "Filtered out" when a rule put the posting out, else the verdict's headline. */
 export function scoreHeadline(d: Pick<OpportunityDetail, 'verdict' | 'breakdown'>): string {
   if (!d.verdict) return 'Not scored yet';
-  if (d.breakdown?.signals.some((s) => s.kind === 'out')) return 'Out';
+  if (d.breakdown?.signals.some((s) => s.kind === 'out')) return 'Filtered out';
   return VERDICT_HEADLINES[d.verdict];
 }
 
@@ -372,7 +201,7 @@ export const IMPORTANCE_LABELS = {
 } as const;
 export const RATING_LABELS = { strong: 'Strong', partial: 'Partial', none: 'None' } as const;
 
-export const GATE_LABELS = { yes: 'Yes', unclear: 'Not stated', no: 'No' } as const;
+export const GATE_LABELS = { yes: 'Yes', unclear: 'Unclear', no: 'No' } as const;
 
 const KIND_ORDER = { out: 0, check: 1, gate: 2, fit: 3, factor: 3, bonus: 4 } as const;
 

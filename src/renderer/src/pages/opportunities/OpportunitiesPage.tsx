@@ -8,17 +8,16 @@ import { Popover } from '../../../components/Popover';
 import { TABLE_ROW_HEIGHT } from '../../../components/TableRow';
 import { useToastLift } from '../../../components/Toast';
 import { useWindowedRows } from '../../../components/lib/useWindowedRows';
-import type { OpportunityListItem } from '../../../../shared/ipc';
+import { PAGE_SIZE } from '../../../../core/db/opportunity-query';
+import type { OpportunityPage, OpportunityPageItem } from '../../../../shared/ipc';
 import { formatWeekday } from '../../lib/dates';
 import {
-  applyFilters,
+  anyFilter,
   describeEmpty,
-  isNew,
+  listQuery,
   newSinceFor,
   NO_FILTERS,
-  sortItems,
   SORTS,
-  viewCounts,
   type Ctx,
   type Filters,
   type SortId,
@@ -34,6 +33,9 @@ import { NewStrip, NewStripSkeleton } from './NewStrip';
 import { OpportunityDrawer } from './OpportunityDrawer';
 import { OpportunityTable, TableEmpty, TableSkeleton } from './OpportunityTable';
 import { useOpportunities } from './useOpportunities';
+
+/** Cards the new strip can show on a wide window. */
+const STRIP_MAX = 5;
 
 /** Design breakpoint: below 1200 px the table drops Remote/Source/Posted and the strip shows 3. */
 const WIDE_MIN = 1200;
@@ -64,18 +66,11 @@ interface Props {
 
 export function OpportunitiesPage({ query, isPackaged }: Props) {
   const { settings, update } = useSettings();
-  const api = useOpportunities();
   const scan = useScan();
-
-  // A finished scan (Scan now, Ctrl+R) brings new rows: reload the list.
-  const { reload } = api;
-  useEffect(() => {
-    if (scan.version > 0) void reload();
-  }, [scan.version, reload]);
   const width = useWindowWidth();
   const wide = width >= WIDE_MIN;
 
-  const [view, setView] = useState<ViewId>('all');
+  const [view, setView] = useState<ViewId>('foryou');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
 
   // A new-match alert asked for exactly these postings: show them, nothing else filtered.
@@ -85,7 +80,7 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
   const [appliedRequest, setAppliedRequest] = useState<number[] | null>(null);
   if (requested && requested !== appliedRequest) {
     setAppliedRequest(requested);
-    setView('all');
+    setView('foryou');
     setFilters({ ...NO_FILTERS, matches: requested });
   }
   useEffect(() => {
@@ -113,53 +108,62 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
     void update('opportunitiesSeenAt', now.toISOString(), { toast: false });
   }, [visit, update, now]);
 
-  // Descriptions are not in the list (they were most of its size): the main process searches
-  // them and answers with ids. Debounced; asked again when the list reloads.
-  const [search, setSearch] = useState<{ query: string; ids: ReadonlySet<number> } | null>(null);
-  const trimmed = query.trim();
-  useEffect(() => {
-    if (!trimmed) return;
-    const timer = setTimeout(() => {
-      window.radar.opportunities.search(trimmed).then(
-        (ids) => setSearch({ query: trimmed, ids: new Set(ids) }),
-        (err: unknown) => console.error('[opportunities] search failed; matching titles only', err),
-      );
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [trimmed, api.items]);
-  const searchIds = search && search.query === trimmed ? search.ids : null;
-
   const ctx: Ctx = useMemo(
     () => ({
       now,
       timeZone: settings?.timezone ?? 'UTC',
       newSince: visit?.since ?? newSinceFor(null, now),
-      searchIds,
     }),
-    [now, settings?.timezone, visit, searchIds],
+    [now, settings?.timezone, visit],
   );
 
-  const items = useMemo(() => api.items ?? [], [api.items]);
-  const visible = useMemo(
-    () => sortItems(applyFilters(items, view, filters, query, ctx), sort, ctx.now),
-    [items, view, filters, query, ctx, sort],
+  // The search box is asked once typing pauses; every other change asks at once.
+  const [search, setSearch] = useState(query);
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query), 200);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // One page at a time: a new view, filter, sort or search starts at the top again.
+  const listKey = JSON.stringify([view, filters, sort, search]);
+  const [shown, setShown] = useState({ key: listKey, limit: PAGE_SIZE });
+  const limit = shown.key === listKey ? shown.limit : PAGE_SIZE;
+  const asked = useMemo(
+    () => listQuery({ view, filters, search, sort, limit, newSince: ctx.newSince }),
+    [view, filters, search, sort, limit, ctx.newSince],
   );
-  // Only the rows near the viewport are rendered (the list can hold thousands of postings).
+  const api = useOpportunities(asked);
+  const { page, reload } = api;
+
+  // The best of what is new, for the strip above the table.
+  const [fresh, setFresh] = useState<OpportunityPage | null>(null);
+  const loadFresh = useCallback(
+    () =>
+      window.radar.opportunities
+        .list({ view: 'foryou', newSince: ctx.newSince, limit: STRIP_MAX })
+        .then(setFresh, (err: unknown) => console.error('[opportunities] new strip failed', err)),
+    [ctx.newSince],
+  );
+
+  // A finished scan, a cleanup or a re-score changed the rows: load them again.
+  useEffect(() => {
+    void loadFresh();
+    if (scan.version > 0) void reload();
+  }, [scan.version, reload, loadFresh]);
+  useEffect(
+    () =>
+      window.radar.app.onDataChanged(() => {
+        void reload();
+        void loadFresh();
+      }),
+    [reload, loadFresh],
+  );
+
+  const visible = useMemo(() => page?.items ?? [], [page]);
+  const items = visible;
   const windowed = useWindowedRows(visible.length, TABLE_ROW_HEIGHT);
   const { scrollToIndex } = windowed;
-  const counts = useMemo(
-    () => viewCounts(items, filters, query, ctx),
-    [items, filters, query, ctx],
-  );
-  const newItems = useMemo(
-    () =>
-      sortItems(
-        items.filter((i) => isNew(i, ctx)),
-        'score',
-        ctx.now,
-      ),
-    [items, ctx],
-  );
+  const newItems = fresh?.items ?? [];
 
   // Only ids that still exist count as selected (dismissed elsewhere, sample cleared).
   const checked = useMemo(() => {
@@ -178,7 +182,7 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
 
   const { setStarred } = api;
   const starRow = useCallback(
-    (item: OpportunityListItem) => void setStarred([item.id], !item.starred),
+    (item: OpportunityPageItem) => void setStarred([item.id], !item.starred),
     [setStarred],
   );
 
@@ -264,8 +268,9 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [checked, cursorId, openId, confirmIds, moveCursor, open, starIds, dismissIds, toggleCheck]);
 
-  const loading = api.items === null && !api.error;
-  const hasSample = items.some((i) => i.source_kind === 'sample');
+  const loading = page === null && !api.error;
+  const hasSample = page?.hasSample ?? false;
+  const stored = page?.stored ?? 0;
   const sortLabel = SORTS.find((s) => s.id === sort)!.label;
   const stripCols = wide ? 5 : 3;
   const visitWeekday = visit?.lastVisit ? formatWeekday(visit.lastVisit, ctx.timeZone) : null;
@@ -273,17 +278,14 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
   const subtitle = loading
     ? 'Loading…'
     : [
-        `${items.length} open`,
-        newItems.length
-          ? `${newItems.length} new${visitWeekday ? ` since ${visitWeekday}` : ''}`
-          : null,
-        `sorted by ${sortLabel.toLowerCase()}`,
+        `${page?.counts.foryou ?? 0} for you`,
+        fresh?.total ? `${fresh.total} new${visitWeekday ? ` since ${visitWeekday}` : ''}` : null,
       ]
         .filter(Boolean)
         .join(' · ');
 
   const empty =
-    items.length === 0 ? (
+    stored === 0 ? (
       <TableEmpty
         title="No opportunities yet"
         message={
@@ -304,24 +306,19 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
       />
     ) : (
       <TableEmpty
-        title="Nothing matches these filters"
-        message={`${describeEmpty(view, filters, query)} Widen the deadline window or lower the score floor.`}
+        title={anyFilter(filters) || query ? 'Nothing matches these filters' : 'Nothing here yet'}
+        message={`${describeEmpty(view, filters, query)}${
+          view === 'strong' ? ' Possible matches are under For you.' : ''
+        }`}
         actions={
-          <>
-            <Button
-              onClick={() => {
-                setFilters(NO_FILTERS);
-                setView('all');
-              }}
-            >
-              Clear filters
-            </Button>
-            {(filters.deadline === '7' || filters.deadline === '14') && (
-              <Button variant="primary" onClick={() => setFilters({ ...filters, deadline: '30' })}>
-                Widen to 30 days
-              </Button>
-            )}
-          </>
+          <Button
+            onClick={() => {
+              setFilters(NO_FILTERS);
+              setView('foryou');
+            }}
+          >
+            Show everything for you
+          </Button>
         }
       />
     );
@@ -386,10 +383,10 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
         </>
       ) : (
         <>
-          {newItems.length > 0 && view === 'all' && !filters.newOnly && !query && (
+          {newItems.length > 0 && view === 'foryou' && !anyFilter(filters) && !query && (
             <NewStrip
               items={newItems.slice(0, stripCols)}
-              total={newItems.length}
+              total={fresh?.total ?? 0}
               ctx={ctx}
               columns={stripCols}
               lastVisit={visit?.lastVisit ?? null}
@@ -397,16 +394,13 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
               onSeeAll={() => setFilters({ ...filters, newOnly: true })}
             />
           )}
-          {items.length > 0 && (
+          {page && stored > 0 && (
             <>
-              <ViewTabs view={view} counts={counts} onChange={setView} />
+              <ViewTabs view={view} counts={page.counts} onChange={setView} />
               <FilterBar
-                items={items}
-                view={view}
                 filters={filters}
-                query={query}
-                ctx={ctx}
-                resultCount={visible.length}
+                countries={page.countries}
+                resultCount={page.total}
                 onChange={setFilters}
               />
             </>
@@ -425,6 +419,14 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
             onCursor={setCursorId}
             empty={empty}
           />
+          {page && page.total > visible.length && (
+            <div className="mt-4 flex items-center justify-center gap-3 text-footnote text-fg-3 tabular-nums">
+              {visible.length} of {page.total}
+              <Button onClick={() => setShown({ key: listKey, limit: limit + PAGE_SIZE })}>
+                Show {Math.min(PAGE_SIZE, page.total - visible.length)} more
+              </Button>
+            </div>
+          )}
         </>
       )}
 
@@ -458,7 +460,7 @@ export function OpportunitiesPage({ query, isPackaged }: Props) {
             ? 'Dismiss 1 opportunity?'
             : `Dismiss ${confirmIds?.length ?? 0} opportunities?`
         }
-        message="They disappear from every view. You can undo right after from the notification."
+        message="They disappear from every view, in every place they were posted. You can undo right after from the notification."
         confirmLabel="Dismiss"
         onCancel={() => setConfirmIds(null)}
         onConfirm={() => {

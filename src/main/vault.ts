@@ -1,37 +1,22 @@
 // Local lock state: no keys yet, locked, unlocked. Holds the data key only while unlocked and wipes
-// it on lock. Accounts are layered on top (auth.ts). No Electron imports: opening and closing the
+// it on lock. Nothing leaves this computer. No Electron imports: opening and closing the
 // unlocked part of the app are injected, which keeps this testable.
 import { existsSync, statSync } from 'node:fs';
+import type { AuthStatus } from '../shared/ipc';
 import { isPlainDatabase, resolveDbPath } from '../core/db/open';
 import {
   confirmRecoveryKey,
   createKeys,
-  createKeysFrom,
-  recoveryPartOf,
-  rewrapRecovery,
-  linkAccount,
   readKeyFile,
   reissueRecoveryKey,
   rewrapPassword,
   unlockWithPassword,
   unlockWithRecoveryKey,
   writeKeyFile,
-  type LinkedAccount,
-  type RecoveryPart,
   type ScryptParams,
 } from '../core/vault/keys';
 
-/** The local half of the lock (auth.ts adds the account). */
-export type VaultStatus =
-  /** No keys yet. `hasPlainData`: an unencrypted database will be encrypted. */
-  | { state: 'setup'; hasPlainData: boolean }
-  | { state: 'locked' }
-  /** `recoveryKey` is set until the user confirms they saved it (shown once). */
-  | { state: 'unlocked'; recoveryKey: string | null }
-  /** The data cannot be opened (damaged or missing keys.json). */
-  | { state: 'error'; message: string };
-
-type AccountLink = Omit<LinkedAccount, 'linkedAt'>;
+export type VaultStatus = AuthStatus;
 
 export interface VaultDeps {
   dataDir: string;
@@ -102,33 +87,14 @@ export function createVault(deps: VaultDeps) {
   return {
     status,
 
-    /**
-     * First run: a password, a new data key and recovery key; existing data gets encrypted. With an
-     * account, the data is linked to it from the start. `join`: another computer of a synced
-     * account, whose data key (opened with its recovery key) is used here too; nothing new to save.
-     */
-    setup: (
-      password: string,
-      account?: AccountLink,
-      join?: { dataKey: Buffer; recovery: RecoveryPart },
-    ) =>
+    /** First run: a password, a new data key and recovery key; existing data gets encrypted. */
+    setup: (password: string) =>
       serial(async () => {
-        const s = status();
-        if (s.state !== 'setup') throw new Error('Radar already has a password');
-        let file;
-        let key: Buffer;
-        if (join) {
-          file = await createKeysFrom(join.dataKey, password, join.recovery, now(), deps.scrypt);
-          key = join.dataKey;
-          pendingRecovery = null;
-        } else {
-          const keys = await createKeys(password, now(), deps.scrypt);
-          file = keys.file;
-          key = keys.dataKey;
-          pendingRecovery = keys.recoveryKey;
-        }
-        writeKeyFile(deps.dataDir, account ? linkAccount(file, account, now()) : file);
-        await openWith(key);
+        if (status().state !== 'setup') throw new Error('Radar already has a password');
+        const keys = await createKeys(password, now(), deps.scrypt);
+        pendingRecovery = keys.recoveryKey;
+        writeKeyFile(deps.dataDir, keys.file);
+        await openWith(keys.dataKey);
         return changed();
       }),
 
@@ -187,63 +153,6 @@ export function createVault(deps: VaultDeps) {
         }
         return status();
       }),
-
-    /** Links the open data to an account (a computer set up before accounts existed). */
-    linkAccount: (account: AccountLink) =>
-      serial(async () => {
-        if (!dataKey) throw new Error('Radar is locked');
-        writeKeyFile(deps.dataDir, linkAccount(keyFileOrThrow(), account, now()));
-        return changed();
-      }),
-
-    /** While unlocked: the same data key under a new password (the account password changed). */
-    changePassword: (password: string) =>
-      serial(async () => {
-        if (!dataKey) throw new Error('Radar is locked');
-        writeKeyFile(
-          deps.dataDir,
-          await rewrapPassword(keyFileOrThrow(), dataKey, password, deps.scrypt),
-        );
-        return status();
-      }),
-
-    /**
-     * While unlocked: this computer's data key under the account's recovery key (sync), so one
-     * recovery key opens every computer. The recovery key shown here before stops working.
-     */
-    adoptRecoveryKey: (recoveryKey: string) =>
-      serial(async () => {
-        if (!dataKey) throw new Error('Radar is locked');
-        writeKeyFile(deps.dataDir, rewrapRecovery(keyFileOrThrow(), dataKey, recoveryKey, now()));
-        pendingRecovery = null;
-        return changed();
-      }),
-
-    /** keys.json's recovery wrapping (what the account keeps for new devices), if saved. */
-    recoveryInfo: (): { part: RecoveryPart; confirmed: boolean } | null => {
-      try {
-        const file = readKeyFile(deps.dataDir);
-        return file
-          ? { part: recoveryPartOf(file), confirmed: file.recovery.confirmedAt !== null }
-          : null;
-      } catch {
-        return null;
-      }
-    },
-
-    /** Throws WrongSecretError unless this recovery key opens the data. Opens nothing. */
-    checkRecoveryKey: (recoveryKey: string) => {
-      unlockWithRecoveryKey(keyFileOrThrow(), recoveryKey).fill(0);
-    },
-
-    /** The account the data is linked to, if any (null when there are no keys or none is linked). */
-    account: (): LinkedAccount | null => {
-      try {
-        return readKeyFile(deps.dataDir)?.account ?? null;
-      } catch {
-        return null; // a damaged file is reported by status()
-      }
-    },
 
     isUnlocked: () => dataKey !== null,
   };

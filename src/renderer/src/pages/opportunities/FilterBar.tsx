@@ -1,29 +1,10 @@
-import { memo, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { OpportunityListItem } from '../../../../shared/ipc';
-import { MenuAction, OptionMenu, type OptionItem } from '../../../components/OptionMenu';
-import { FilterPill } from '../../../components/Pill';
+import { memo, useRef, useState, type KeyboardEvent } from 'react';
+import type { OpportunityPage } from '../../../../shared/ipc';
+import { OptionMenu } from '../../../components/OptionMenu';
+import { ChoiceChip, FilterPill } from '../../../components/Pill';
 import { Popover } from '../../../components/Popover';
 import { cn } from '../../../components/lib/cn';
-import {
-  activeFilterCount,
-  applyFilters,
-  DEADLINE_WINDOWS,
-  matchesDeadline,
-  NO_FILTERS,
-  REMOTE_LABELS,
-  SCORE_FLOORS,
-  valueCounts,
-  VERDICT_LABELS,
-  VIEWS,
-  type Ctx,
-  type DeadlineWindow,
-  type Filters,
-  type RemoteType,
-  type Verdict,
-  type ViewId,
-} from '../../lib/opportunities';
-
-type Item = OpportunityListItem;
+import { anyFilter, NO_FILTERS, VIEWS, type Filters, type ViewId } from '../../lib/opportunities';
 
 /** Saved views as a tab bar with counts (design: segmented bar, 26 px tabs). */
 export function ViewTabs({
@@ -79,240 +60,65 @@ export function ViewTabs({
   );
 }
 
-type MenuId = 'verdict' | 'score' | 'remote' | 'location' | 'deadline' | 'source';
-
-function toggle<T>(list: readonly T[], v: T): T[] {
-  return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
-}
-
-function summarize(prefix: string, labels: string[]): string {
-  if (labels.length === 0) return prefix;
-  return labels.length === 1 ? `${prefix}: ${labels[0]}` : `${prefix}: ${labels.length} selected`;
-}
-
 interface FilterBarProps {
-  items: readonly Item[];
-  view: ViewId;
   filters: Filters;
-  query: string;
-  ctx: Ctx;
+  countries: OpportunityPage['countries'];
   resultCount: number;
   onChange: (f: Filters) => void;
 }
 
-/**
- * Filter pills with menus, "Clear all" and the result count. Memoized, and the option counts
- * (each filter's list with the other filters applied) are computed once per change of the inputs:
- * with thousands of postings they cost far more than the rest of the page.
- */
+/** The three filters (country, remote, closing soon) and the result count. */
 export const FilterBar = memo(function FilterBar({
-  items,
-  view,
   filters: f,
-  query,
-  ctx,
+  countries,
   resultCount,
   onChange,
 }: FilterBarProps) {
-  const [open, setOpen] = useState<MenuId | null>(null);
-  const close = () => setOpen(null);
+  const [open, setOpen] = useState(false);
   const set = (patch: Partial<Filters>) => onChange({ ...f, ...patch });
-
-  function pill(
-    id: MenuId,
-    label: string,
-    active: boolean,
-    clear: () => void,
-    menu: () => ReactNode,
-  ) {
-    return (
-      <div className="relative">
-        <FilterPill
-          label={label}
-          active={active}
-          aria-expanded={open === id}
-          onClick={() => setOpen(open === id ? null : id)}
-          onClear={clear}
-        />
-        <Popover open={open === id} onClose={close}>
-          {menu()}
-        </Popover>
-      </div>
-    );
-  }
-
-  const {
-    verdictOptions,
-    scoreOptions,
-    remoteOptions,
-    locationOptions,
-    deadlineOptions,
-    sourceOptions,
-  } = useMemo(() => {
-    const base = (key: keyof Filters) => applyFilters(items, view, f, query, ctx, key);
-    const byVerdict = base('verdicts');
-    const byScore = base('minScore');
-    const byRemote = base('remote');
-    const byDeadline = base('deadline');
-    return {
-      verdictOptions: (Object.keys(VERDICT_LABELS) as Verdict[]).map((v): OptionItem<Verdict> => ({
-        value: v,
-        label: VERDICT_LABELS[v],
-        count: byVerdict.filter((i) => i.verdict === v).length,
-      })),
-      scoreOptions: SCORE_FLOORS.map((n): OptionItem<string> => ({
-        value: String(n),
-        label: `Score ≥ ${n}`,
-        count: byScore.filter((i) => (i.score ?? -1) >= n).length,
-      })),
-      remoteOptions: (Object.keys(REMOTE_LABELS) as RemoteType[]).map(
-        (r): OptionItem<RemoteType> => ({
-          value: r,
-          label: REMOTE_LABELS[r],
-          count: byRemote.filter((i) => i.remote_type === r).length,
-        }),
-      ),
-      locationOptions: valueCounts(base('locations').map((i) => i.location)).map(
-        ({ value, count }): OptionItem<string> => ({ value, label: value, count }),
-      ),
-      deadlineOptions: DEADLINE_WINDOWS.map((w): OptionItem<DeadlineWindow> => ({
-        value: w.id,
-        label: w.label,
-        count: byDeadline.filter((i) => matchesDeadline(i, w.id, ctx)).length,
-      })),
-      sourceOptions: valueCounts(base('sources').map((i) => i.source_name)).map(
-        ({ value, count }): OptionItem<string> => ({ value, label: value, count }),
-      ),
-    };
-  }, [items, view, f, query, ctx]);
-
-  const anyActive = activeFilterCount(f) > 0;
-  const deadlineLabel = DEADLINE_WINDOWS.find((w) => w.id === f.deadline)?.label;
-
   return (
     <div className="relative mb-3.5 flex flex-wrap items-center gap-1.5">
-      {pill(
-        'verdict',
-        summarize(
-          'Verdict',
-          f.verdicts.map((v) => VERDICT_LABELS[v]),
-        ),
-        f.verdicts.length > 0,
-        () => set({ verdicts: [] }),
-        () => (
-          <OptionMenu
-            label="Verdict"
-            multi
-            options={verdictOptions}
-            selected={f.verdicts}
-            onPick={(v) => set({ verdicts: toggle(f.verdicts, v) })}
-          />
-        ),
-      )}
-      {pill(
-        'score',
-        f.minScore === null ? 'Score' : `Score ≥ ${f.minScore}`,
-        f.minScore !== null,
-        () => set({ minScore: null }),
-        () => (
-          <OptionMenu
-            label="Minimum score"
-            options={scoreOptions}
-            selected={f.minScore === null ? [] : [String(f.minScore)]}
-            onPick={(v) => {
-              set({ minScore: f.minScore === Number(v) ? null : Number(v) });
-              close();
-            }}
-          />
-        ),
-      )}
-      {pill(
-        'remote',
-        summarize(
-          'Remote',
-          f.remote.map((r) => REMOTE_LABELS[r]),
-        ),
-        f.remote.length > 0,
-        () => set({ remote: [] }),
-        () => (
-          <OptionMenu
-            label="Remote"
-            multi
-            options={remoteOptions}
-            selected={f.remote}
-            onPick={(v) => set({ remote: toggle(f.remote, v) })}
-          />
-        ),
-      )}
-      {pill(
-        'location',
-        summarize('Location', f.locations),
-        f.locations.length > 0,
-        () => set({ locations: [] }),
-        () => (
-          <OptionMenu
-            label="Location"
-            multi
-            options={locationOptions}
-            selected={f.locations}
-            onPick={(v) => set({ locations: toggle(f.locations, v) })}
-          />
-        ),
-      )}
-      {pill(
-        'deadline',
-        deadlineLabel ?? 'Deadline',
-        f.deadline !== null,
-        () => set({ deadline: null }),
-        () => (
-          <OptionMenu
-            label="Deadline window"
-            options={deadlineOptions}
-            selected={f.deadline ? [f.deadline] : []}
-            onPick={(v) => {
-              set({ deadline: f.deadline === v ? null : v });
-              close();
-            }}
-          />
-        ),
-      )}
-      {pill(
-        'source',
-        summarize('Source', f.sources),
-        f.sources.length > 0,
-        () => set({ sources: [] }),
-        () => (
-          <OptionMenu
-            label="Source"
-            multi
-            options={sourceOptions}
-            selected={f.sources}
-            onPick={(v) => set({ sources: toggle(f.sources, v) })}
-            footer={
-              f.sources.length ? (
-                <MenuAction onClick={() => set({ sources: [] })}>Clear</MenuAction>
-              ) : null
-            }
-          />
-        ),
-      )}
-      {f.newOnly && (
+      <div className="relative">
         <FilterPill
-          label="New since last visit"
-          active
-          onClick={() => set({ newOnly: false })}
-          onClear={() => set({ newOnly: false })}
+          label={f.country ?? 'Country'}
+          active={f.country !== null}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          onClear={() => set({ country: null })}
         />
+        <Popover open={open} onClose={() => setOpen(false)}>
+          <OptionMenu
+            label="Country"
+            options={countries.map((c) => ({ value: c.name, label: c.name, count: c.count }))}
+            selected={f.country ? [f.country] : []}
+            onPick={(c) => {
+              set({ country: f.country === c ? null : c });
+              setOpen(false);
+            }}
+          />
+        </Popover>
+      </div>
+      <ChoiceChip
+        label="Remote"
+        on={f.remoteOnly}
+        onClick={() => set({ remoteOnly: !f.remoteOnly })}
+      />
+      <ChoiceChip
+        label="Closing soon"
+        on={f.closingSoon}
+        onClick={() => set({ closingSoon: !f.closingSoon })}
+      />
+      {f.newOnly && (
+        <ChoiceChip label="New since last visit" on onClick={() => set({ newOnly: false })} />
       )}
       {f.matches && (
-        <FilterPill
+        <ChoiceChip
           label={`${f.matches.length} new match${f.matches.length === 1 ? '' : 'es'}`}
-          active
+          on
           onClick={() => set({ matches: null })}
-          onClear={() => set({ matches: null })}
         />
       )}
-      {anyActive && (
+      {anyFilter(f) && (
         <button
           type="button"
           onClick={() => onChange(NO_FILTERS)}

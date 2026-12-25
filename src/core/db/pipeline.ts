@@ -213,3 +213,18 @@ export function removePipelineRows(db: Database.Database, ids: readonly number[]
     return db.prepare(`DELETE FROM pipeline WHERE id IN (${list})`).run(...ids).changes;
   })();
 }
+
+/**
+ * Links pipeline rows to their posting again when it is back (rows keep the posting's dedupe key,
+ * so a posting removed from the database and found again by a later scan is recognised).
+ */
+export function relinkPipeline(db: Database.Database): number {
+  return db
+    .prepare(
+      `UPDATE pipeline SET opportunity_id =
+         (SELECT id FROM opportunities WHERE dedupe_key = pipeline.opportunity_key)
+       WHERE opportunity_id IS NULL AND opportunity_key IS NOT NULL
+         AND EXISTS (SELECT 1 FROM opportunities WHERE dedupe_key = pipeline.opportunity_key)`,
+    )
+    .run().changes;
+}

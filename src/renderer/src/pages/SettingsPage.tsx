@@ -1,19 +1,16 @@
 import {
   BellRing,
-  Briefcase,
   CircleDashed,
   Cpu,
   FileText,
   Globe,
   GraduationCap,
-  House,
   KeyRound,
-  MapPin,
   Moon,
   Power,
-  Radar,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   SunMoon,
   Terminal,
@@ -26,31 +23,28 @@ import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { GroupedRow, GroupedSection } from '../../components/GroupedList';
 import { TextArea, TextInput } from '../../components/Input';
-import { Chip } from '../../components/Pill';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { Switch } from '../../components/Switch';
 import { useToast } from '../../components/Toast';
 import { checkLine, cvLine } from '../lib/copilot';
 import {
-  addListItem,
   cleanIpcError,
   isHhmm,
-  REMOTE_PREFERENCE_LABELS,
-  removeListItem,
   scanIntervalLabel,
   scanIntervalOptions,
   timezoneLabel,
   timezoneList,
 } from '../lib/settings-helpers';
 import { useSettings } from '../state/settings';
-import { AccountSection } from './AccountSection';
+import { answersFrom } from '../lib/search';
 import { DataSection } from './DataSection';
 import { PageTitle } from './PageTitle';
+import { SearchFields } from './SearchFields';
 
 const MATCH_ALERT_OPTIONS: { value: Settings['matchAlerts']; label: string }[] = [
-  { value: 'apply', label: 'Strong matches (Apply)' },
-  { value: 'apply_maybe', label: 'Apply and Maybe' },
+  { value: 'apply', label: 'Strong matches' },
+  { value: 'apply_maybe', label: 'Strong and possible' },
   { value: 'daily', label: 'Daily summary at 09:00' },
   { value: 'off', label: 'Off' },
 ];
@@ -109,53 +103,6 @@ function CommitInput({
     />
   );
 }
-
-/** Chip list with an inline "Add" field. The last item cannot be removed when `min` is 1. */
-function ListEditor({
-  items,
-  onChange,
-  noun,
-  min = 0,
-}: {
-  items: string[];
-  onChange: (next: string[]) => Promise<boolean>;
-  noun: string;
-  min?: number;
-}) {
-  const toast = useToast();
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {items.map((item) => (
-        <Chip
-          key={item}
-          label={item}
-          removeDisabled={items.length <= min}
-          onRemove={() => void onChange(removeListItem(items, item))}
-        />
-      ))}
-      <CommitInput
-        value=""
-        clearOnCommit
-        label={`Add ${noun}`}
-        placeholder={`Add ${noun}…`}
-        className="w-36"
-        onCommit={(raw) => {
-          const next = addListItem(items, raw);
-          if (next.length === items.length) {
-            toast({ tone: 'error', message: `“${raw.trim()}” is already in the list` });
-            return Promise.resolve(false);
-          }
-          return onChange(next);
-        }}
-      />
-    </div>
-  );
-}
-
-const SEARCH_MODES = [
-  { value: 'internships', label: 'Internships only' },
-  { value: 'all', label: 'All roles' },
-] as const;
 
 const COPILOT_MODELS = [
   { value: 'sonnet', label: 'Sonnet' },
@@ -373,7 +320,13 @@ const THEMES = [
   { value: 'dark', label: 'Dark' },
 ] as const;
 
-export function SettingsPage({ isPackaged }: { isPackaged: boolean }) {
+export function SettingsPage({
+  isPackaged,
+  onOpenRules,
+}: {
+  isPackaged: boolean;
+  onOpenRules: () => void;
+}) {
   const { settings, loadError, update } = useSettings();
   const toast = useToast();
   const now = useMemo(() => new Date(), []);
@@ -406,10 +359,6 @@ export function SettingsPage({ isPackaged }: { isPackaged: boolean }) {
     value: String(h),
     label: scanIntervalLabel(h),
   }));
-  const remoteOptions = Object.entries(REMOTE_PREFERENCE_LABELS).map(([value, label]) => ({
-    value: value as Settings['remotePreference'],
-    label,
-  }));
 
   const setQuietTime = (which: 'start' | 'end') => (v: string) => {
     if (!isHhmm(v)) {
@@ -425,57 +374,11 @@ export function SettingsPage({ isPackaged }: { isPackaged: boolean }) {
         <PageTitle title="Settings" />
       </div>
 
-      <AccountSection />
-
       <GroupedSection title="Search">
-        <GroupedRow
-          icon={Radar}
-          tile="blue"
-          title="Search mode"
-          description="Which postings count as a match"
-        >
-          <SegmentedControl
-            label="Search mode"
-            value={settings.searchMode}
-            segments={SEARCH_MODES}
-            onChange={(v) => void set('searchMode', v)}
-          />
-        </GroupedRow>
-        <GroupedRow
-          icon={Briefcase}
-          tile="sky"
-          title="Roles of interest"
-          description="Used to score titles"
-          below={
-            <ListEditor
-              items={settings.rolesOfInterest}
-              noun="role"
-              min={1}
-              onChange={(v) => set('rolesOfInterest', v)}
-            />
-          }
+        <SearchFields
+          value={answersFrom(settings)}
+          onChange={(key, value) => void update(key, value as Settings[typeof key])}
         />
-        <GroupedRow
-          icon={MapPin}
-          tile="teal"
-          title="Target regions"
-          description="Where you want to work"
-          below={
-            <ListEditor
-              items={settings.targetRegions}
-              noun="region"
-              onChange={(v) => set('targetRegions', v)}
-            />
-          }
-        />
-        <GroupedRow icon={House} tile="green" title="Remote preference">
-          <Select
-            label="Remote preference"
-            value={settings.remotePreference}
-            options={remoteOptions}
-            onChange={(v) => void set('remotePreference', v)}
-          />
-        </GroupedRow>
       </GroupedSection>
 
       <GroupedSection title="Profile">
@@ -597,6 +500,19 @@ export function SettingsPage({ isPackaged }: { isPackaged: boolean }) {
       </GroupedSection>
 
       <DataSection timeZone={settings.timezone} />
+
+      <GroupedSection title="Advanced">
+        <GroupedRow
+          icon={SlidersHorizontal}
+          tile="gray"
+          title="Scoring rules"
+          description="The word lists behind every score. Most people never need them."
+        >
+          <Button size="sm" onClick={onOpenRules}>
+            Open
+          </Button>
+        </GroupedRow>
+      </GroupedSection>
     </div>
   );
 }

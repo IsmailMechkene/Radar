@@ -1,23 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { notifyDataChanged } from '../../lib/data-events';
-import type { OpportunityListItem } from '../../../../shared/ipc';
+import type {
+  OpportunityPage,
+  OpportunityPageItem,
+  OpportunityQuery,
+} from '../../../../shared/ipc';
 import { useToast } from '../../../components/Toast';
 import { cleanIpcError } from '../../lib/settings-helpers';
 
-type Item = OpportunityListItem;
+type Item = OpportunityPageItem;
 
 const name = (items: readonly Item[], ids: readonly number[]) =>
   ids.length === 1 ? (items.find((i) => i.id === ids[0])?.org ?? '1 opportunity') : null;
 
-/** Loads the list over IPC and performs every mutation with a toast (Undo where reversible). */
-export function useOpportunities() {
-  const [items, setItems] = useState<Item[] | null>(null);
+/**
+ * Loads one page of the list over IPC (again whenever the query changes) and performs every
+ * mutation with a toast (Undo where reversible). A slow answer to an older query is dropped.
+ */
+export function useOpportunities(query: OpportunityQuery) {
+  const [page, setPage] = useState<OpportunityPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const itemsRef = useRef<Item[]>([]);
+  const asked = useRef(0);
   useEffect(() => {
-    itemsRef.current = items ?? [];
-  }, [items]);
+    itemsRef.current = page?.items ?? [];
+  }, [page]);
 
   const fail = useCallback(
     (what: string, err: unknown) => {
@@ -27,52 +35,63 @@ export function useOpportunities() {
     [toast],
   );
 
-  const reload = useCallback(
-    () =>
-      window.radar.opportunities.list().then(
-        (list) => {
-          setItems(list);
-          notifyDataChanged();
-          setError(null);
-        },
-        (err: unknown) => {
-          console.error('[opportunities] load failed', err);
-          setError(cleanIpcError(err));
-        },
-      ),
-    [],
-  );
+  const reload = useCallback(() => {
+    const ticket = ++asked.current;
+    return window.radar.opportunities.list(query).then(
+      (p) => {
+        if (ticket !== asked.current) return;
+        setPage(p);
+        setError(null);
+      },
+      (err: unknown) => {
+        if (ticket !== asked.current) return;
+        console.error('[opportunities] load failed', err);
+        setError(cleanIpcError(err));
+      },
+    );
+  }, [query]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
+  const patch = useCallback(
+    (change: (items: Item[]) => Item[]) =>
+      setPage((p) => (p ? { ...p, items: change(p.items) } : p)),
+    [],
+  );
+
   const setStarred = useCallback(
     async (ids: number[], starred: boolean) => {
       const before = itemsRef.current;
-      setItems(before.map((i) => (ids.includes(i.id) ? { ...i, starred } : i)));
+      patch((items) => items.map((i) => (ids.includes(i.id) ? { ...i, starred } : i)));
       try {
         await window.radar.opportunities.setStarred(ids, starred);
         notifyDataChanged();
+        void reload();
         const who = name(before, ids);
         toast({
           message: `${starred ? 'Starred' : 'Unstarred'}${who ? ` · ${who}` : ` ${ids.length} opportunities`}`,
         });
       } catch (err) {
-        setItems(before);
+        patch(() => before);
         fail(starred ? 'Star' : 'Unstar', err);
       }
     },
-    [toast, fail],
+    [toast, fail, patch, reload],
   );
 
   const dismiss = useCallback(
     async (ids: number[]) => {
       const before = itemsRef.current;
       try {
-        await window.radar.opportunities.dismiss(ids);
+        // A row stands for the role in every place it was posted: all of them go.
+        const all = before.filter((i) => ids.includes(i.id)).flatMap((i) => i.ids);
+        const targets = [...new Set([...ids, ...all])];
+        await window.radar.opportunities.dismiss(targets);
         notifyDataChanged();
-        setItems(before.filter((i) => !ids.includes(i.id)));
+        patch((items) => items.filter((i) => !ids.includes(i.id)));
+        void reload();
         const who = name(before, ids);
         toast({
           message: who ? `Dismissed · ${who}` : `Dismissed ${ids.length} opportunities`,
@@ -80,7 +99,7 @@ export function useOpportunities() {
             label: 'Undo',
             onAction: () => {
               window.radar.opportunities
-                .restore(ids)
+                .restore(targets)
                 .then(reload, (err: unknown) => fail('Restore', err));
             },
           },
@@ -89,7 +108,7 @@ export function useOpportunities() {
         fail('Dismiss', err);
       }
     },
-    [toast, fail, reload],
+    [toast, fail, patch, reload],
   );
 
   const addToPipeline = useCallback(
@@ -159,7 +178,7 @@ export function useOpportunities() {
   }, [reload, toast, fail]);
 
   return {
-    items,
+    page,
     error,
     reload,
     setStarred,

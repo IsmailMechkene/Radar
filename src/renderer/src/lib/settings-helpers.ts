@@ -1,5 +1,4 @@
 // Pure helpers for the Settings page (unit tested; no DOM or React).
-import type { Settings } from '../../../core/settings/schema';
 
 /** "GMT+1" for a time zone at a given instant (offsets change with DST, so pass the clock). */
 export function timezoneOffset(timeZone: string, at: Date): string {
@@ -61,14 +60,6 @@ export function scanIntervalOptions(current: number): number[] {
   const set = new Set<number>([...SCAN_INTERVAL_PRESETS, current]);
   return [...set].sort((a, b) => a - b);
 }
-
-export const REMOTE_PREFERENCE_LABELS: Record<Settings['remotePreference'], string> = {
-  onsite_preferred: 'On-site preferred',
-  remote_preferred: 'Remote preferred',
-  onsite_only: 'On-site only',
-  remote_only: 'Remote only',
-  any: 'No preference',
-};
 
 /** Shortcut label: "⌘K" on macOS, "Ctrl K" elsewhere. */
 export function shortcutLabel(platform: string | undefined, key: string): string {

@@ -16,6 +16,7 @@ import { StatusDot } from '../../../components/Badge';
 import { Banner } from '../../../components/Banner';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { SearchField } from '../../../components/Input';
 import { Skeleton } from '../../../components/Skeleton';
 import { Switch } from '../../../components/Switch';
 import { useToast } from '../../../components/Toast';
@@ -25,6 +26,7 @@ import { cleanIpcError } from '../../lib/settings-helpers';
 import {
   brokenNote,
   errorLine,
+  findSources,
   groupSources,
   HEALTH_DOT,
   HEALTH_LABEL,
@@ -36,7 +38,6 @@ import {
 import { useScan } from '../../state/scan';
 import { PageTitle } from '../PageTitle';
 import { AddSourceSheet, TestSheet } from './SourceSheets';
-import { useSyncVersion } from '../../state/sync-version';
 
 const GROUP_ICON: Record<AccessMethod, LucideIcon> = {
   api: Braces,
@@ -45,6 +46,7 @@ const GROUP_ICON: Record<AccessMethod, LucideIcon> = {
   email_alert: Inbox,
   manual: Hand,
 };
+const PAGE_ROWS = 50;
 const COLUMNS = 'minmax(0,1fr) 104px 64px 180px 40px 98px';
 
 function Row({
@@ -85,15 +87,8 @@ function Row({
           {lastRun(s.last_ok_at, now)}
         </div>
         <div className="text-subhead tabular-nums">
-          <div className="text-micro text-fg-3">Found</div>
-          <span
-            className={cn(
-              'font-semibold',
-              s.found === 0 && s.health !== 'new' && s.health !== 'unavailable'
-                ? 'text-red'
-                : 'text-fg',
-            )}
-          >
+          <div className="text-micro text-fg-3">For you</div>
+          <span className={cn('font-semibold', s.found ? 'text-fg' : 'text-fg-3')}>
             {s.found ?? '—'}
           </span>
         </div>
@@ -146,6 +141,9 @@ export function SourcesPage() {
     null,
   );
   const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState('');
+  /** Rows drawn per group; hundreds of boards at once would make the page slow. */
+  const [shown, setShown] = useState(PAGE_ROWS);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60_000);
@@ -177,10 +175,9 @@ export function SourcesPage() {
   );
 
   // First load, and after every scan (health and counts change).
-  const synced = useSyncVersion();
   useEffect(() => {
     void reload();
-  }, [reload, scan.version, synced]);
+  }, [reload, scan.version]);
 
   const openLink = (url: string) =>
     void window.radar.app.openExternal(url).catch((err: unknown) => fail('Open link', err));
@@ -247,7 +244,7 @@ export function SourcesPage() {
     }
   }
 
-  const groups = groupSources(items ?? []);
+  const groups = groupSources(findSources(items ?? [], query));
   return (
     <div>
       <div className="mb-5 flex items-end justify-between gap-4">
@@ -282,6 +279,18 @@ export function SourcesPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          <SearchField
+            aria-label="Find a source"
+            placeholder="Find a company or site"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setShown(PAGE_ROWS);
+            }}
+          />
+          {groups.length === 0 && (
+            <p className="m-0 text-body text-fg-2">No source matches “{query.trim()}”.</p>
+          )}
           {groups.map((g) => (
             <section key={g.method} aria-label={g.label}>
               <h2 className="m-0 mb-2 ml-1 flex items-center gap-1.75 text-caption-2 font-semibold tracking-caps text-fg-3 uppercase">
@@ -292,7 +301,7 @@ export function SourcesPage() {
                 </span>
               </h2>
               <div className="overflow-hidden rounded-2xl bg-surface hairline border-line shadow-card">
-                {g.items.map((s, i) => (
+                {g.items.slice(0, shown).map((s, i) => (
                   <Row
                     key={s.id}
                     s={s}
@@ -303,6 +312,13 @@ export function SourcesPage() {
                   />
                 ))}
               </div>
+              {g.items.length > shown && (
+                <div className="mt-3 flex justify-center">
+                  <Button onClick={() => setShown((n) => n + PAGE_ROWS)}>
+                    Show {Math.min(PAGE_ROWS, g.items.length - shown)} more
+                  </Button>
+                </div>
+              )}
             </section>
           ))}
         </div>

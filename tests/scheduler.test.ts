@@ -18,8 +18,9 @@ describe('scheduler', () => {
   let timers: { fn: () => void; ms: number }[];
   let intervals: { fn: () => void; ms: number }[];
 
-  function make() {
+  function make(ready = true) {
     return createScheduler({
+      ready: () => ready,
       db: t.db,
       now: () => now,
       scan: {
@@ -73,6 +74,13 @@ describe('scheduler', () => {
     setStarred(t.db, [id], true);
   });
   afterEach(() => t.cleanup());
+
+  it('scans nothing before the first-launch questions are answered', async () => {
+    await make(false).tick('startup');
+    expect(scans).toEqual([]);
+    await make(true).tick('startup');
+    expect(scans).toEqual(['startup']);
+  });
 
   it('on startup: scans when no recent scan, watches pages, fires due reminders, ticks hourly', async () => {
     const s = make();

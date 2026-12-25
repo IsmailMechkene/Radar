@@ -11,8 +11,11 @@ import { ashbyAdapter, ashbyBoardUrl, parseAshby } from '../src/core/adapters/as
 import {
   greenhouseAdapter,
   greenhouseBoardUrl,
+  greenhouseListUrl,
   parseGreenhouse,
 } from '../src/core/adapters/greenhouse';
+import { himalayasAdapter, himalayasUrl } from '../src/core/adapters/himalayas';
+import { INTERNRADAR_URL, parseInternradar } from '../src/core/adapters/internradar';
 import { leverAdapter, leverPostingsUrl, parseLever } from '../src/core/adapters/lever';
 import {
   parseRecruitee,
@@ -358,5 +361,142 @@ describe('registry', () => {
     expect(getAdapter('greenhouse')).toBe(greenhouseAdapter);
     expect(getAdapter('lever')).toBe(leverAdapter);
     expect(() => getAdapter('remotive')).toThrow(/No adapter for kind "remotive"/);
+  });
+});
+
+describe('InternRadar adapter', () => {
+  const file = fixture('internradar/open-roles.json');
+
+  it('turns facts into a posting: type, closing date, pay, work rights', () => {
+    expect(INTERNRADAR_URL).toMatch(/^https:\/\/internradar\.eu\//);
+    const { items, errors } = parseInternradar(file);
+    expect(errors).toEqual([]);
+    expect(items).toHaveLength((file['roles'] as unknown[]).length);
+    expect(items.slice(0, 3).map((i) => i.opportunity_type)).toEqual([
+      'internship',
+      'pfe',
+      'junior',
+    ]);
+    expect(items[0]!.deadline_text).toMatch(/^Application deadline: 20\d\d-/);
+    expect(items[0]!.description).toMatch(/^Listed by InternRadar[^]*Remuneration: /);
+    expect(items[3]!.description).toMatch(/right to work in/);
+    expect(items[4]!.description).toContain('relocation assistance');
+  });
+
+  it('roles that share one careers page keep their own link', () => {
+    const [a, b] = parseInternradar(file).items.slice(-2);
+    expect(a!.url).not.toBe(b!.url);
+    expect(a!.url).toMatch(/^https:\/\/internradar\.eu\/roles\//);
+    expect(a!.apply_url).toBe(b!.apply_url);
+  });
+
+  it("never replaces an employer's own description", () => {
+    const own = parseInternradar(file, () => 'Build models with PyTorch.');
+    expect(own.items[0]!.description).toBeNull();
+    const ours = parseInternradar(file, () => 'Listed by InternRadar (internradar.eu).\nOld');
+    expect(ours.items[0]!.description).toMatch(/Remuneration/);
+  });
+});
+
+describe('Himalayas adapter', () => {
+  const page = fixture('himalayas/search-intern-tn.json');
+  const source = { name: 'Himalayas', kind: 'himalayas', url: null, config: {} };
+
+  it('asks for internships open to your country and says who may apply', async () => {
+    const url = himalayasUrl({ country: 'Tunisia', employment_type: 'Intern' }, 1);
+    const { http, requested } = fakeHttp({ [url]: page });
+    const { items, errors } = await himalayasAdapter.fetchItems(source, {
+      http,
+      search: { mode: 'internships', homeCountry: 'Tunisia' },
+    });
+    expect(errors).toEqual([]);
+    expect(requested).toContain(url);
+    expect(items.map((i) => i.location)).toEqual([
+      expect.stringMatching(/^Remote \(Tunisia and \d+ more countries\)$/),
+      'Remote (worldwide)',
+    ]);
+    for (const i of items) {
+      expect(i).toMatchObject({ remote_type: 'remote', opportunity_type: 'internship' });
+      expect(i.apply_url).toMatch(/^https:\/\/himalayas\.app\//); // its terms: apply through it
+    }
+  });
+
+  it('looks for regular jobs only when you do', async () => {
+    const { http, requested } = fakeHttp({
+      [himalayasUrl({ country: 'Tunisia', q: 'software engineer', sort: 'recent' }, 1)]: page,
+    });
+    await himalayasAdapter.fetchItems(source, {
+      http,
+      search: { mode: 'jobs', homeCountry: 'Tunisia' },
+    });
+    expect(requested.filter((u) => u.includes('employment_type'))).toEqual([]);
+  });
+});
+
+describe('reading only what is inside the search', () => {
+  const job = (id: number, title: string) => ({
+    id,
+    title,
+    absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+    location: { name: 'Paris' },
+    updated_at: '2026-12-01T00:00:00Z',
+  });
+  const config = { board: 'acme', org: 'Acme' };
+  const source = { name: 'Acme', kind: 'greenhouse', url: null, config };
+  const list = greenhouseListUrl('acme');
+  const wanted = (i: { opportunity_type: string }) => i.opportunity_type === 'internship';
+
+  it('Greenhouse: the light list, then the text of the wanted postings', async () => {
+    const jobs = [job(1, 'ML Intern'), job(2, 'Data Intern'), job(3, 'Senior Engineer')];
+    const { http, requested } = fakeHttp({
+      [list]: { jobs },
+      [`${list}/1`]: { ...jobs[0], content: '&lt;p&gt;Python&lt;/p&gt;' },
+    });
+    const { items } = await greenhouseAdapter.fetchItems(source, {
+      http,
+      wanted,
+      stored: (url) => (url.endsWith('/2') ? 'Stored text' : null),
+    });
+    expect(items.map((i) => i.description)).toEqual(['Python', 'Stored text', null]);
+    expect(requested).not.toContain(greenhouseBoardUrl('acme'));
+    expect(requested).not.toContain(`${list}/3`);
+  });
+
+  it('Greenhouse: the whole board at once when many are missing', async () => {
+    const jobs = Array.from({ length: 12 }, (_, i) => job(i + 1, `ML Intern ${i}`));
+    const { http, requested } = fakeHttp({
+      [list]: { jobs },
+      [greenhouseBoardUrl('acme')]: { jobs: jobs.map((j) => ({ ...j, content: 'Text' })) },
+    });
+    const { items } = await greenhouseAdapter.fetchItems(source, { http, wanted });
+    expect(items.every((i) => i.description === 'Text')).toBe(true);
+    expect(requested.filter((u) => u.startsWith(`${list}/`))).toEqual([]);
+  });
+
+  it('Greenhouse: one request for a board never read before', async () => {
+    const jobs = [job(1, 'ML Intern'), job(3, 'Senior Engineer')].map((j) => ({
+      ...j,
+      content: 'Text',
+    }));
+    const { http, requested } = fakeHttp({ [greenhouseBoardUrl('acme')]: { jobs } });
+    const { items } = await greenhouseAdapter.fetchItems(source, {
+      http,
+      wanted,
+      firstRead: true,
+    });
+    expect(items.map((i) => i.description)).toEqual(['Text', null]);
+    expect(requested).not.toContain(list);
+  });
+
+  it('Ashby and Lever: no text for the others', () => {
+    const ashby = parseAshby(
+      fixture('ashby/mistral-ai-job-board.json'),
+      { board: 'mistral.ai', org: 'Mistral AI' },
+      wanted,
+    ).items;
+    expect(ashby.map((i) => i.description !== null)).toEqual([true, true, false]);
+    expect(leverPostingsUrl('acme', true)).toBe(
+      'https://api.eu.lever.co/v0/postings/acme?mode=json',
+    );
   });
 });

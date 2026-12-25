@@ -5,11 +5,10 @@ import { z } from 'zod';
 import {
   dismissOpportunities,
   getOpportunityDetail,
-  listOpportunityItems,
-  searchOpportunityIds,
   restoreOpportunities,
   setStarred,
 } from '../core/db/opportunities';
+import { queryOpportunities } from '../core/db/opportunity-query';
 import {
   addOpportunitiesToPipeline,
   createPipelineRow,
@@ -63,7 +62,7 @@ import type { Rules } from '../core/rules/schema';
 import { effectiveRules, previewItems, resetUserRules, saveUserRules } from '../core/rules/store';
 import { clearSampleData, loadSampleData } from '../core/dev/sample';
 import { settingsSchema, type Settings } from '../core/settings/schema';
-import { getAllSettings, getSetting, setSetting } from '../core/settings/store';
+import { getAllSettings, getSetting, saveSearchAnswers, setSetting } from '../core/settings/store';
 import {
   appGetWindowInfoPayloadSchema,
   appOpenExternalPayloadSchema,
@@ -71,16 +70,9 @@ import {
   appChromeThemePayloadSchema,
   windowControlPayloadSchema,
   windowStatePayloadSchema,
-  authCredentialsPayloadSchema,
-  authEmailPayloadSchema,
-  authCodePayloadSchema,
-  authNewPasswordPayloadSchema,
   authNoPayloadSchema,
   authPasswordPayloadSchema,
   authRecoverPayloadSchema,
-  authRecoveryKeyPayloadSchema,
-  syncNoPayloadSchema,
-  syncRecoveryKeyPayloadSchema,
   SHELL_CHANNELS as S,
   dataNoPayloadSchema,
   appCopyTextPayloadSchema,
@@ -93,7 +85,6 @@ import {
   devPayloadSchema,
   IPC_CHANNELS as C,
   opportunitiesGetPayloadSchema,
-  opportunitiesSearchPayloadSchema,
   opportunitiesIdsPayloadSchema,
   opportunitiesListPayloadSchema,
   opportunitiesSetStarredPayloadSchema,
@@ -132,15 +123,14 @@ import {
   settingsGetAllPayloadSchema,
   settingsGetPayloadSchema,
   settingsSetPayloadSchema,
+  settingsSaveSearchPayloadSchema,
   type AuthStatus,
   type CopilotCheck,
   type IpcChannel,
-  type SyncStatus,
   type WindowInfo,
 } from '../shared/ipc';
 import type { ResolvedTheme, ThemePreference, WindowAction, WindowState } from '../shared/theme';
 import type { ScanService } from './scan';
-import type { SyncService } from './sync';
 import type { CopilotService } from './copilot/service';
 import { listCopilotItems, reviewInput } from '../core/copilot/reviews';
 import { getTailoredCv } from '../core/copilot/cvs';
@@ -164,6 +154,8 @@ export interface IpcDeps {
   scan: Pick<ScanService, 'run' | 'status'>;
   /** Called after a setting is stored (e.g. to re-score when a scoring setting changed). */
   onSettingChanged?: (key: string) => void;
+  /** Called after the first-launch questions were answered. */
+  onSearchChanged?: () => void;
   /** Native "open file" dialog for a CSV; resolves to the path, or null when cancelled. */
   pickCsvFile?: () => Promise<string | null>;
   readTextFile?: (path: string) => string;
@@ -196,8 +188,6 @@ export interface IpcDeps {
   copilot?: Pick<CopilotService, 'status' | 'review' | 'reviewWaiting' | 'stop' | 'makeCv'>;
   /** Prints self-contained HTML to PDF and saves it (native save dialog); null when cancelled. */
   savePdf?: (html: string, suggestedName: string) => Promise<string | null>;
-  /** End-to-end encrypted sync; absent when accounts are off. */
-  sync?: Pick<SyncService, 'status' | 'now' | 'useRecoveryKey'> | null;
   now?: () => Date;
   /**
    * Accepts only messages from Radar's own page (the URL of the sending frame). Without it,
@@ -273,20 +263,6 @@ export interface ShellIpcDeps {
     recover: (recoveryKey: string, newPassword: string) => Promise<AuthStatus>;
     confirmRecoveryKey: () => Promise<AuthStatus>;
     lock: () => Promise<AuthStatus>;
-    createAccount: (email: string, password: string) => Promise<AuthStatus>;
-    signIn: (email: string, password: string) => Promise<AuthStatus>;
-    google: () => Promise<AuthStatus>;
-    cancel: () => Promise<AuthStatus>;
-    emailConfirmed: () => Promise<AuthStatus>;
-    resendEmail: () => Promise<AuthStatus>;
-    confirmCode: (code: string) => Promise<AuthStatus>;
-    requestReset: (email: string) => Promise<AuthStatus>;
-    setNewPassword: (password: string, recoveryKey: string) => Promise<AuthStatus>;
-    choosePassword: (password: string) => Promise<AuthStatus>;
-    finishPasswordChange: (recoveryKey: string) => Promise<AuthStatus>;
-    signOut: () => Promise<AuthStatus>;
-    join: (recoveryKey: string) => Promise<AuthStatus>;
-    skipJoin: () => Promise<AuthStatus>;
   };
   isTrustedSender?: (senderUrl: string | undefined) => boolean;
 }
@@ -316,34 +292,6 @@ export function registerShellHandlers(deps: ShellIpcDeps): void {
   );
   handle(ipcMain, S.authConfirmRecovery, authNoPayloadSchema, () => auth.confirmRecoveryKey());
   handle(ipcMain, S.authLock, authNoPayloadSchema, () => auth.lock());
-  handle(ipcMain, S.authCreateAccount, authCredentialsPayloadSchema, ({ email, password }) =>
-    auth.createAccount(email, password),
-  );
-  handle(ipcMain, S.authSignIn, authCredentialsPayloadSchema, ({ email, password }) =>
-    auth.signIn(email, password),
-  );
-  handle(ipcMain, S.authGoogle, authNoPayloadSchema, () => auth.google());
-  handle(ipcMain, S.authCancel, authNoPayloadSchema, () => auth.cancel());
-  handle(ipcMain, S.authEmailConfirmed, authNoPayloadSchema, () => auth.emailConfirmed());
-  handle(ipcMain, S.authResendEmail, authNoPayloadSchema, () => auth.resendEmail());
-  handle(ipcMain, S.authConfirmCode, authCodePayloadSchema, ({ code }) => auth.confirmCode(code));
-  handle(ipcMain, S.authRequestReset, authEmailPayloadSchema, ({ email }) =>
-    auth.requestReset(email),
-  );
-  handle(ipcMain, S.authSetNewPassword, authNewPasswordPayloadSchema, (p) =>
-    auth.setNewPassword(p.password, p.recoveryKey),
-  );
-  handle(ipcMain, S.authChoosePassword, authPasswordPayloadSchema, ({ password }) =>
-    auth.choosePassword(password),
-  );
-  handle(ipcMain, S.authFinishPasswordChange, authRecoveryKeyPayloadSchema, ({ recoveryKey }) =>
-    auth.finishPasswordChange(recoveryKey),
-  );
-  handle(ipcMain, S.authSignOut, authNoPayloadSchema, () => auth.signOut());
-  handle(ipcMain, S.authJoin, authRecoveryKeyPayloadSchema, ({ recoveryKey }) =>
-    auth.join(recoveryKey),
-  );
-  handle(ipcMain, S.authSkipJoin, authNoPayloadSchema, () => auth.skipJoin());
 }
 
 /**
@@ -370,6 +318,12 @@ export function registerIpcHandlers(deps: IpcDeps): () => void {
     if (key === 'theme') applyTheme(settingsSchema.shape.theme.parse(stored));
     deps.onSettingChanged?.(key);
     return stored;
+  });
+
+  handle(ipcMain, C.settingsSaveSearch, settingsSaveSearchPayloadSchema, ({ answers }) => {
+    const settings = saveSearchAnswers(db, answers, now());
+    deps.onSearchChanged?.();
+    return settings;
   });
 
   handle(ipcMain, C.appOpenExternal, appOpenExternalPayloadSchema, ({ url }) =>
@@ -463,12 +417,8 @@ export function registerIpcHandlers(deps: IpcDeps): () => void {
     return { path: folder, files: files.length };
   });
 
-  handle(ipcMain, C.opportunitiesList, opportunitiesListPayloadSchema, () =>
-    listOpportunityItems(db),
-  );
-
-  handle(ipcMain, C.opportunitiesSearch, opportunitiesSearchPayloadSchema, ({ query }) =>
-    searchOpportunityIds(db, query),
+  handle(ipcMain, C.opportunitiesList, opportunitiesListPayloadSchema, (query) =>
+    queryOpportunities(db, query, now()),
   );
 
   handle(ipcMain, C.opportunitiesGet, opportunitiesGetPayloadSchema, ({ id }) => {
@@ -655,14 +605,6 @@ export function registerIpcHandlers(deps: IpcDeps): () => void {
   handle(ipcMain, C.scanRun, scanRunPayloadSchema, (p) => deps.scan.run('manual', p?.sources));
 
   handle(ipcMain, C.scanStatus, scanStatusPayloadSchema, () => deps.scan.status());
-
-  const syncOff: SyncStatus = { state: 'off', lastSyncedAt: null, pending: 0, message: null };
-  handle(ipcMain, C.syncStatus, syncNoPayloadSchema, () => deps.sync?.status() ?? syncOff);
-  handle(ipcMain, C.syncNow, syncNoPayloadSchema, () => deps.sync?.now() ?? syncOff);
-  handle(ipcMain, C.syncUseRecoveryKey, syncRecoveryKeyPayloadSchema, ({ recoveryKey }) => {
-    if (!deps.sync) throw new Error('Sync needs an account');
-    return deps.sync.useRecoveryKey(recoveryKey);
-  });
 
   handle(ipcMain, C.copilotCheck, copilotNoPayloadSchema, () => {
     if (!deps.checkCopilot) throw new Error('Radar Copilot is not available');

@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3-multiple-ciphers';
+import { derivedColumns } from '../derived';
 import {
   opportunityInputSchema,
-  opportunityListItemSchema,
   opportunityRowSchema,
   opportunitySourceLinkSchema,
   opportunitySourceRowSchema,
@@ -10,7 +10,6 @@ import {
   verdictSchema,
   type OpportunityDetail,
   type OpportunityInput,
-  type OpportunityListItem,
   type OpportunityRow,
   type OpportunitySourceRow,
   type ScoreBreakdown,
@@ -50,17 +49,19 @@ const NEEDS_PASS = [
 const UPSERT_SQL = `INSERT INTO opportunities (
      dedupe_key, source_id, org, title, location, remote_type, opportunity_type, language,
      url, apply_url, description, posted_at, deadline_at, deadline_status, deadline_text,
-     eligibility_notes, first_seen_at, last_seen_at
+     eligibility_notes, group_key, countries, first_seen_at, last_seen_at
    ) VALUES (
      @dedupe_key, @source_id, @org, @title, @location, @remote_type, @opportunity_type, @language,
      @url, @apply_url, @description, @posted_at, @deadline_at, @deadline_status, @deadline_text,
-     @eligibility_notes, @seen_at, @seen_at
+     @eligibility_notes, @group_key, @countries, @seen_at, @seen_at
    )
    ON CONFLICT (dedupe_key) DO UPDATE SET
      ${Object.entries(REFRESHED)
        .map(([col, value]) => `${col} = ${value}`)
        .join(', ')},
      revision     = revision + (${NEEDS_PASS}),
+     group_key    = excluded.group_key,
+     countries    = COALESCE(excluded.countries, countries),
      last_seen_at = excluded.last_seen_at,
      closed_at    = NULL
    RETURNING id`;
@@ -84,7 +85,7 @@ function storeFor(db: Database.Database): Store {
     const o = opportunityInputSchema.parse(input);
     const seenAt = now.toISOString();
     const inserted = exists.get(o.dedupe_key) === undefined;
-    const id = upsert.get({ ...o, seen_at: seenAt }) as number;
+    const id = upsert.get({ ...o, ...derivedColumns(o), seen_at: seenAt }) as number;
     link.run(id, o.source_id, o.url, seenAt, seenAt);
     return { id, inserted };
   });
@@ -137,35 +138,8 @@ export function listOpportunitySources(
 }
 
 /**
- * The Opportunities list query. Reads only columns held by the opportunities_list covering index
- * (migration 14), never the breakdown JSON or the description. INDEXED BY because the app never
- * runs ANALYZE, so the planner may otherwise pick another index and sort. In SQLite, DESC already
- * puts NULL scores last. Source counts come from one grouped scan.
- */
-export const LIST_SQL = `SELECT o.id, o.org, o.title, o.location, o.remote_type, o.opportunity_type, o.url,
-       o.apply_url, o.posted_at, o.deadline_at, o.deadline_status, o.score, o.verdict,
-       o.score_summary AS summary, o.starred, o.first_seen_at,
-       s.name AS source_name, s.kind AS source_kind, s.access_method AS source_access_method,
-       COALESCE(c.n, 0) AS source_count
-  FROM opportunities o INDEXED BY opportunities_list
-  JOIN sources s ON s.id = o.source_id
-  LEFT JOIN (SELECT opportunity_id, COUNT(*) AS n FROM opportunity_sources
-              GROUP BY opportunity_id) c ON c.opportunity_id = o.id
- WHERE o.dismissed_at IS NULL AND o.closed_at IS NULL
- ORDER BY o.score DESC, o.first_seen_at DESC`;
-
-/** Open (not dismissed) opportunities with their primary source and how many sources list them. */
-export function listOpportunityItems(db: Database.Database): OpportunityListItem[] {
-  return db
-    .prepare(LIST_SQL)
-    .all()
-    .map((row) => opportunityListItemSchema.parse(row));
-}
-
-/**
  * Ids of open postings where every word of `query` appears in the title, organization,
- * location, source name or description (case-insensitive, Unicode). Runs here so the list sent
- * to the page can leave out the descriptions (most of its size).
+ * location, source name or description (case-insensitive, Unicode).
  */
 export function searchOpportunityIds(db: Database.Database, query: string): number[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -203,7 +177,14 @@ export function getOpportunityDetail(
     )
     .all(id)
     .map((r) => opportunitySourceLinkSchema.parse(r));
-  return { ...row, breakdown: parseBreakdown(score_breakdown_json), sources };
+  const otherPlaces = db
+    .prepare(
+      `SELECT id, location, url FROM opportunities
+        WHERE group_key = (SELECT group_key FROM opportunities WHERE id = @id) AND id <> @id
+          AND dismissed_at IS NULL AND closed_at IS NULL ORDER BY location, id`,
+    )
+    .all({ id }) as OpportunityDetail['otherPlaces'];
+  return { ...row, breakdown: parseBreakdown(score_breakdown_json), sources, otherPlaces };
 }
 
 function idList(ids: readonly number[]): string {
@@ -262,7 +243,7 @@ export function applyScore(
   db: Database.Database,
   id: number,
   result: {
-    score: number;
+    score: number | null;
     verdict: string;
     breakdown: ScoreBreakdown;
     /** When given (null included), replaces the eligibility notes; omitted keeps them. */
@@ -271,7 +252,8 @@ export function applyScore(
 ): void {
   const verdict = verdictSchema.parse(result.verdict);
   const breakdown = scoreBreakdownSchema.parse(result.breakdown);
-  if (!Number.isFinite(result.score)) throw new Error('Score must be a finite number');
+  if (result.score !== null && !Number.isFinite(result.score))
+    throw new Error('Score must be a finite number');
   const changed =
     result.eligibilityNotes === undefined
       ? db

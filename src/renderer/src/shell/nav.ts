@@ -66,12 +66,6 @@ export const NAV_SECONDARY: readonly NavItem[] = [
     description: 'Boards, feeds and pages Radar searches, with their health.',
   },
   {
-    route: 'rules',
-    label: 'Rules',
-    icon: SlidersHorizontal,
-    description: 'Keyword lists, weights and thresholds behind every score.',
-  },
-  {
     route: 'settings',
     label: 'Settings',
     icon: Settings,
@@ -79,7 +73,15 @@ export const NAV_SECONDARY: readonly NavItem[] = [
   },
 ];
 
-export const NAV_ALL: readonly NavItem[] = [...NAV_PRIMARY, ...NAV_SECONDARY];
+/** Opened from Settings > Advanced, not from the sidebar. */
+export const NAV_ADVANCED: NavItem = {
+  route: 'rules',
+  label: 'Advanced rules',
+  icon: SlidersHorizontal,
+  description: 'The word lists behind every score.',
+};
+
+export const NAV_ALL: readonly NavItem[] = [...NAV_PRIMARY, ...NAV_SECONDARY, NAV_ADVANCED];
 
 export function navItem(route: Route): NavItem | undefined {
   return NAV_ALL.find((n) => n.route === route);

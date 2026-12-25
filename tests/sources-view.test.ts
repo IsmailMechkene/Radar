@@ -3,6 +3,7 @@ import type { SourceItem } from '../src/core/sources/manage';
 import {
   brokenNote,
   errorLine,
+  findSources,
   groupSources,
   lastRun,
   sourceDetail,
@@ -87,5 +88,17 @@ describe('sources page text', () => {
       ['Public page', 1],
     ]);
     expect(sourcesSubtitle(items)).toBe('3 sources · 1 healthy · 1 broken · 1 paused');
+  });
+
+  it('finds a source and puts problems first, then what lists the most for you', () => {
+    const items = [
+      { ...base, id: 1, name: 'Zed', found: 0 },
+      { ...base, id: 2, name: 'Acme', found: 4 },
+      { ...base, id: 3, name: 'Late', found: 0, health: 'broken' as const },
+      { ...base, id: 4, name: 'Aleph', found: 0 },
+    ];
+    expect(findSources(items, '').map((s) => s.name)).toEqual(['Late', 'Acme', 'Aleph', 'Zed']);
+    expect(findSources(items, ' ACM ').map((s) => s.name)).toEqual(['Acme']);
+    expect(findSources(items, 'nothing')).toEqual([]);
   });
 });

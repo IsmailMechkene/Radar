@@ -676,9 +676,8 @@
       "posted_days_ago": 3
     },
     {
-      "id": "ml-intern-singapore-unknown-country",
-      "expected": "maybe",
-      "check": true,
+      "id": "ml-intern-singapore-visa-needed",
+      "expected": "apply",
       "title": "Machine Learning Intern (Summer 2027)",
       "org": "Acme Agents",
       "location": "Singapore",
@@ -700,6 +699,79 @@
       "language": "en",
       "description": "Train and evaluate models with Python and PyTorch. Relocation assistance is provided.",
       "posted_days_ago": 3
+    },
+    {
+      "id": "sponsorship-not-offered",
+      "expected": "skip",
+      "title": "Software Engineer Intern",
+      "org": "Acme Process",
+      "location": "New York",
+      "remote_type": "onsite",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Build data products with Python. Visa sponsorship is not offered for this role.",
+      "posted_days_ago": 5
+    },
+    {
+      "id": "enrolled-canadian-university",
+      "expected": "skip",
+      "title": "Software Engineer Intern (Summer 2027)",
+      "org": "Acme Rides",
+      "location": "Toronto",
+      "remote_type": "onsite",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Python and Go. You are enrolled in a Bachelor's program at a university in Canada.",
+      "posted_days_ago": 5
+    },
+    {
+      "id": "preferred-duration-six-months",
+      "expected": "maybe",
+      "check": true,
+      "title": "Research Engineer Intern",
+      "org": "Acme Models",
+      "location": "Paris",
+      "remote_type": "onsite",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Train LLMs with PyTorch and Python. Preferred duration: at least 6 months.",
+      "posted_days_ago": 5
+    },
+    {
+      "id": "senior-fulltime",
+      "expected": "skip",
+      "title": "Senior Software Engineer",
+      "org": "Acme",
+      "location": "Berlin",
+      "remote_type": "onsite",
+      "opportunity_type": "fulltime",
+      "language": "en",
+      "description": "8+ years of experience with Python.",
+      "posted_days_ago": 5
+    },
+    {
+      "id": "summer-2025-left-online",
+      "expected": "skip",
+      "title": "Machine Learning Intern (Summer 2025)",
+      "org": "Acme Agents",
+      "location": "Paris",
+      "remote_type": "onsite",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Python and PyTorch.",
+      "posted_days_ago": 5
+    },
+    {
+      "id": "sponsorship-not-required-is-fine",
+      "expected": "apply",
+      "title": "Machine Learning Intern (Summer 2027)",
+      "org": "Acme Agents",
+      "location": "Dubai",
+      "remote_type": "onsite",
+      "opportunity_type": "internship",
+      "language": "en",
+      "description": "Python and PyTorch. Visa sponsorship is not required to apply; we arrange your visa.",
+      "posted_days_ago": 5
     }
   ]
 }

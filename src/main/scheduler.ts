@@ -18,6 +18,8 @@ export interface SchedulerDeps {
   db: Database.Database;
   now?: () => Date;
   scan: { run(trigger: RunTrigger): Promise<unknown>; status(): { running: boolean } };
+  /** False until the first-launch questions are answered: nothing is scanned before that. */
+  ready?: () => boolean;
   /** Checks watched pages that are due (page-change detection). */
   watchPages: () => Promise<void>;
   /** Makes today's backup when it is missing (SPEC section 8: daily, keep 14). */
@@ -59,7 +61,7 @@ export function createScheduler(deps: SchedulerDeps) {
 
   async function run(reason: TickReason): Promise<TickResult> {
     const result: TickResult = { scanned: false, notices: 0, deferred: 0 };
-    if (scanIsStale(now()) && !deps.scan.status().running) {
+    if ((deps.ready?.() ?? true) && scanIsStale(now()) && !deps.scan.status().running) {
       try {
         await deps.scan.run(reason === 'startup' ? 'startup' : 'schedule');
         result.scanned = true;

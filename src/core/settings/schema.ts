@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REGIONS } from '../places';
 
 function isValidTimeZone(tz: string): boolean {
   try {
@@ -30,22 +31,33 @@ export function hasSourceKey(keys: SourceKeys, service: keyof SourceKeys): boole
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM (24h)');
 
+const yearMonth = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'expected YYYY-MM');
+const stay = z.number().min(0.5).max(24);
+export const availabilitySchema = z
+  .strictObject({ from: yearMonth, to: yearMonth, minMonths: stay, maxMonths: stay })
+  .refine((w) => w.from <= w.to, 'the window must end after it starts')
+  .refine((w) => w.minMonths <= w.maxMonths, 'the shortest length must be under the longest');
+
 export const settingsSchema = z.strictObject({
   timezone: z.string().refine(isValidTimeZone, 'unknown IANA time zone'),
-  searchMode: z.enum(['internships', 'all']),
+  // The search questions, asked on first launch and changed in Settings > Search.
+  searchMode: z.enum(['internships', 'jobs', 'both']),
+  /** Regular jobs only: the most experience a posting may ask for. */
+  experience: z.enum(['entry', 'mid', 'senior']),
+  /** Your field; the role groups in the rules that count as yours. */
+  fields: z.array(z.enum(['ai', 'software', 'cloud', 'data', 'web', 'security', 'embedded'])),
+  homeCountry: z.string().trim().min(1),
+  /** When you are free and for how long; null = the window in the rules. */
+  availability: availabilitySchema.nullable(),
+  // When the first-launch questions were answered; null shows them.
+  onboardedAt: z.iso.datetime().nullable(),
   rolesOfInterest: z.array(z.string().trim().min(1)).min(1),
-  targetRegions: z.array(z.string().trim().min(1)),
-  remotePreference: z.enum([
-    'onsite_preferred',
-    'remote_preferred',
-    'onsite_only',
-    'remote_only',
-    'any',
-  ]),
+  targetRegions: z.array(z.enum(REGIONS)),
+  remotePreference: z.enum(['any', 'onsite_only', 'remote_only']),
   // Raw grade text as the user wrote it; never converted to another scale.
   grade: z.strictObject({ raw: z.string().trim().min(1), unverified: z.boolean() }),
   quietHours: z.strictObject({ enabled: z.boolean(), start: hhmm, end: hhmm }),
-  // New-match alerts after scans: Apply verdicts, Apply and Maybe, one summary a day, or none.
+  // New-match alerts after scans: Strong matches, Strong and Possible, one summary a day, or none.
   matchAlerts: z.enum(['apply', 'apply_maybe', 'daily', 'off']),
   // Internal: when the last daily summary went out (one per local day). Not shown in Settings.
   matchDigestAt: z.iso.datetime().nullable(),
@@ -79,14 +91,19 @@ export type SettingKey = z.output<typeof settingKeySchema>;
 export const DEFAULT_SETTINGS: Settings = {
   timezone: 'Africa/Tunis',
   searchMode: 'internships',
+  experience: 'entry',
+  fields: ['ai', 'software', 'cloud'],
+  homeCountry: 'Tunisia',
+  availability: null,
+  onboardedAt: null,
   rolesOfInterest: [
     'AI/ML engineer',
     'Backend engineer',
     'Full-stack engineer',
     'Software engineer intern',
   ],
-  targetRegions: ['Europe', 'Middle East', 'North America', 'Remote'],
-  remotePreference: 'onsite_preferred',
+  targetRegions: [...REGIONS],
+  remotePreference: 'any',
   grade: { raw: '15/20', unverified: true },
   quietHours: { enabled: true, start: '22:00', end: '08:00' },
   matchAlerts: 'apply',
@@ -101,3 +118,15 @@ export const DEFAULT_SETTINGS: Settings = {
   masterCv: '',
   sourceKeys: NO_SOURCE_KEYS,
 };
+
+/** The first-launch questions, saved together. */
+export const searchAnswersSchema = z.strictObject({
+  searchMode: settingsSchema.shape.searchMode,
+  experience: settingsSchema.shape.experience,
+  fields: settingsSchema.shape.fields.min(1, 'choose at least one field'),
+  homeCountry: settingsSchema.shape.homeCountry,
+  availability: settingsSchema.shape.availability,
+  targetRegions: settingsSchema.shape.targetRegions.min(1, 'choose at least one region'),
+  remotePreference: settingsSchema.shape.remotePreference,
+});
+export type SearchAnswers = z.output<typeof searchAnswersSchema>;

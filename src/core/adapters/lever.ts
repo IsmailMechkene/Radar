@@ -10,18 +10,26 @@ import {
   normalizeRemoteType,
   toUtcIso,
 } from './normalize';
-import { collect, type Adapter, type AdapterResult, type AdapterSource } from './types';
+import {
+  collect,
+  type Adapter,
+  type AdapterResult,
+  type AdapterSource,
+  type Wanted,
+} from './types';
 
 export const leverConfigSchema = z.strictObject({
   /** Site name from jobs.lever.co/<site> (e.g. "palantir"). */
   site: z.string().trim().min(1),
   /** Organization name to store (postings do not carry it). */
   org: z.string().trim().min(1),
+  /** The site lives on Lever's European servers (jobs.eu.lever.co). */
+  eu: z.boolean().optional(),
 });
 export type LeverConfig = z.output<typeof leverConfigSchema>;
 
-export function leverPostingsUrl(site: string): string {
-  return `https://api.lever.co/v0/postings/${encodeURIComponent(site)}?mode=json`;
+export function leverPostingsUrl(site: string, eu = false): string {
+  return `https://api.${eu ? 'eu.' : ''}lever.co/v0/postings/${encodeURIComponent(site)}?mode=json`;
 }
 
 const postingSchema = z.object({
@@ -71,20 +79,34 @@ function description(p: Posting): string | null {
   return text || null;
 }
 
-/** Pure parser for a postings payload (used by tests with recorded fixtures). */
-export function parseLever(payload: unknown, config: LeverConfig): AdapterResult {
+/**
+ * Pure parser for a postings payload (used by tests with recorded fixtures). The text of a
+ * posting `wanted` says no to is not read: it is most of the work, and it is not stored.
+ */
+export function parseLever(
+  payload: unknown,
+  config: LeverConfig,
+  wanted: Wanted = () => true,
+): AdapterResult {
   const postings = z.array(z.unknown()).parse(payload);
   return collect(
     postings,
     (raw) => {
       const p = postingSchema.parse(raw);
-      const text = description(p);
       const loc = location(p);
       const c = p.categories;
+      const title = p.text.trim();
+      const opportunity_type = guessOpportunityType({
+        employmentType: c?.commitment,
+        title,
+        labels: [c?.commitment, c?.team, c?.department].filter((l): l is string => !!l),
+      });
+      const read = wanted({ title, opportunity_type });
+      const text = read ? description(p) : null;
       return {
         external_id: p.id,
         org: config.org,
-        title: p.text.trim(),
+        title,
         location: loc,
         remote_type: normalizeRemoteType({
           workplaceType: p.workplaceType,
@@ -95,12 +117,8 @@ export function parseLever(payload: unknown, config: LeverConfig): AdapterResult
         description: text,
         posted_at: toUtcIso(p.createdAt),
         deadline_text: findDeadlineSentence(text),
-        opportunity_type: guessOpportunityType({
-          employmentType: c?.commitment,
-          title: p.text,
-          labels: [c?.commitment, c?.team, c?.department].filter((l): l is string => !!l),
-        }),
-        language: guessLanguage(`${p.text}\n${text ?? ''}`),
+        opportunity_type,
+        language: read ? guessLanguage(`${title}\n${text ?? ''}`) : 'unknown',
         raw,
       };
     },
@@ -114,8 +132,8 @@ export function parseLever(payload: unknown, config: LeverConfig): AdapterResult
 export const leverAdapter: Adapter<LeverConfig> = {
   kind: 'lever',
   configSchema: leverConfigSchema,
-  async fetchItems(source: AdapterSource, { http }) {
+  async fetchItems(source: AdapterSource, { http, wanted }) {
     const config = leverConfigSchema.parse(source.config);
-    return parseLever(await http.getJson(leverPostingsUrl(config.site)), config);
+    return parseLever(await http.getJson(leverPostingsUrl(config.site, config.eu)), config, wanted);
   },
 };

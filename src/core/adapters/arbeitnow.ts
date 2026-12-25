@@ -98,6 +98,7 @@ export function parseArbeitnow(payload: unknown, config: ArbeitnowConfig): Adapt
 
 export const arbeitnowAdapter: Adapter<ArbeitnowConfig> = {
   kind: 'arbeitnow',
+  aggregator: true,
   configSchema: arbeitnowConfigSchema,
   async fetchItems(source: AdapterSource, { http }) {
     const config = arbeitnowConfigSchema.parse(source.config);

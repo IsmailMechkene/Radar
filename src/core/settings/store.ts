@@ -2,7 +2,9 @@ import type Database from 'better-sqlite3-multiple-ciphers';
 import {
   DEFAULT_SETTINGS,
   settingKeySchema,
+  searchAnswersSchema,
   settingsSchema,
+  type SearchAnswers,
   type SettingKey,
   type Settings,
 } from './schema';
@@ -58,4 +60,18 @@ export function setSetting<K extends SettingKey>(
      ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`,
   ).run(key, JSON.stringify(parsed));
   return parsed;
+}
+
+/** Saves the first-launch answers as one change and marks them answered. */
+export function saveSearchAnswers(
+  db: Database.Database,
+  answers: SearchAnswers,
+  now: Date,
+): Settings {
+  const parsed = searchAnswersSchema.parse(answers);
+  db.transaction(() => {
+    for (const [key, value] of Object.entries(parsed)) setSetting(db, key as SettingKey, value);
+    setSetting(db, 'onboardedAt', now.toISOString());
+  })();
+  return getAllSettings(db);
 }

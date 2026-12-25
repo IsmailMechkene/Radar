@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   Flag,
+  MapPin,
   Plus,
   Star,
 } from 'lucide-react';
@@ -130,7 +131,7 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
                       s.kind === 'out' ? 'text-red' : 'text-amber',
                     )}
                   >
-                    {s.kind === 'out' ? 'Out' : 'Check first'}
+                    {s.kind === 'out' ? 'Filtered out' : 'Check first'}
                   </div>
                   <div className="min-w-0 text-subhead text-fg-2">{s.detail}</div>
                 </li>
@@ -145,6 +146,13 @@ function ScoreCard({ d }: { d: OpportunityDetail }) {
                     {s.importance && (
                       <span className="ml-1.5 text-caption-2 font-normal text-fg-3">
                         {IMPORTANCE_LABELS[s.importance]}
+                      </span>
+                    )}
+                    {s.kind === 'fit' && s.state && (
+                      <span
+                        className={cn('ml-1.5 text-caption-2 font-semibold', GATE_TONE[s.state])}
+                      >
+                        {GATE_LABELS[s.state]}
                       </span>
                     )}
                   </div>
@@ -205,7 +213,7 @@ function EligibilityCard({ text }: { text: string | null }) {
         <Badge tone="amber" strong size="sm">
           {notes.length === 1 ? '1 flag' : `${notes.length} flags`}
         </Badge>
-        <span className="ml-auto text-caption text-fg-3">Flagged, not skipped</span>
+        <span className="ml-auto text-caption text-fg-3">Check these before applying</span>
       </div>
       {notes.map((n) => (
         <div key={n.label + n.detail} className="flex gap-2.5 hairline-t border-line py-2">
@@ -345,6 +353,39 @@ function SourcesCard({
             type="button"
             aria-label={`Open on ${s.name}`}
             onClick={() => onOpenLink(s.url)}
+            className="focus-ring ml-auto grid size-7 shrink-0 place-items-center rounded-sm text-accent-text hover:bg-fill"
+          >
+            <Icon icon={ExternalLink} size={14} />
+          </button>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+function PlacesCard({
+  d,
+  onOpenLink,
+}: {
+  d: OpportunityDetail;
+  onOpenLink: (url: string) => void;
+}) {
+  if (!d.otherPlaces.length) return null;
+  return (
+    <Card className="pb-2">
+      <div className="mb-1.5">
+        <CardTitle>Also posted for</CardTitle>
+      </div>
+      {d.otherPlaces.map((o) => (
+        <div key={o.id} className="flex h-10 items-center gap-2.5 hairline-t border-line">
+          <Icon icon={MapPin} size={15} className="shrink-0 text-fg-3" />
+          <span className="min-w-0 truncate text-body font-medium">
+            {o.location ?? 'Location not stated'}
+          </span>
+          <button
+            type="button"
+            aria-label={`Open the posting for ${o.location ?? 'another place'}`}
+            onClick={() => onOpenLink(o.url)}
             className="focus-ring ml-auto grid size-7 shrink-0 place-items-center rounded-sm text-accent-text hover:bg-fill"
           >
             <Icon icon={ExternalLink} size={14} />
@@ -521,6 +562,7 @@ export function OpportunityDrawer({
             <EligibilityCard text={d.eligibility_notes} />
             <DeadlineCard d={d} ctx={ctx} />
             <DescriptionCard key={d.id} d={d} />
+            <PlacesCard d={d} onOpenLink={api.openExternal} />
             <SourcesCard d={d} ctx={ctx} onOpenLink={api.openExternal} />
           </div>
         </>

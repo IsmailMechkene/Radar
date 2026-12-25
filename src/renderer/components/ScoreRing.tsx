@@ -34,7 +34,7 @@ interface ScoreRingProps {
   animate?: boolean;
 }
 
-/** Score ring: the only colorful element in a table row. Green >= 75, amber >= 55, gray below. */
+/** Score ring: the only colorful element in a table row. Coloured like its label. */
 export function ScoreRing({ score, size = 'sm', animate = false }: ScoreRingProps) {
   const s = score === null ? 0 : clampScore(score);
   const spec = RING_SIZES[size];

@@ -1,5 +1,6 @@
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronUp,
   RefreshCw,
   RotateCcw,
@@ -40,17 +41,15 @@ import {
   setCountryNote,
   setGroupLevel,
   setStrictness,
-  setWhen,
   signed,
   STRICTNESS_SEGMENTS,
   verdictReason,
-  whenProblem,
   type ListDef,
 } from '../lib/rules';
-import { FIT_MAX, PERK_POINTS } from '../../../core/rules/engine';
+import { EXTRA_POINTS, FIT_MAX, ROLE_POINTS } from '../../../core/rules/engine';
 import { STRICTNESS } from '../../../core/rules/thresholds';
-import { profileFromSettings } from '../../../core/rules/profile';
-import { cleanIpcError } from '../lib/settings-helpers';
+import { FIELDS } from '../../../core/rules/personal';
+import { addListItem, cleanIpcError, removeListItem } from '../lib/settings-helpers';
 import { useSettings } from '../state/settings';
 import { PageTitle } from './PageTitle';
 
@@ -130,6 +129,38 @@ function Keywords({
             return;
           }
           onChange(list.set(rules, [...items, v]));
+          setAdding('');
+        }}
+      />
+    </div>
+  );
+}
+
+/** The rolesOfInterest setting as chips; saved at once, not with the rules. */
+function OwnRoles({ roles, onChange }: { roles: string[]; onChange: (r: string[]) => void }) {
+  const [adding, setAdding] = useState('');
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {roles.map((r) => (
+        <Chip
+          key={r}
+          label={r}
+          removeDisabled={roles.length <= 1}
+          onRemove={() => onChange(removeListItem(roles, r))}
+        />
+      ))}
+      <TextInput
+        size="sm"
+        className="w-36"
+        value={adding}
+        aria-label="Add role"
+        placeholder="Add role…"
+        onChange={(e) => setAdding(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || !adding.trim()) return;
+          e.preventDefault();
+          const next = addListItem(roles, adding);
+          if (next.length > roles.length) onChange(next);
           setAdding('');
         }}
       />
@@ -289,17 +320,16 @@ const CHECK_LISTS = ['workAuthCheck', 'experience', 'agreement'];
 
 const SECTIONS = [
   { id: 'rules-strictness', label: 'Strictness' },
-  { id: 'rules-when', label: 'When' },
   { id: 'rules-out', label: 'Out' },
   { id: 'rules-access', label: 'Where you can work' },
-  { id: 'rules-fit', label: 'Fit' },
+  { id: 'rules-fit', label: 'Score' },
   { id: 'rules-checks', label: 'Checks' },
 ] as const;
 
 const fitPart = (id: keyof typeof FIT_MAX) => FIT_PARTS.find((p) => p.id === id)!;
 
-export function RulesPage() {
-  const { settings } = useSettings();
+export function RulesPage({ onBack }: { onBack: () => void }) {
+  const { settings, update } = useSettings();
   const toast = useToast();
   const [state, setState] = useState<RulesState | null>(null);
   const [draft, setDraft] = useState<Rules | null>(null);
@@ -334,17 +364,15 @@ export function RulesPage() {
   }, [load]);
 
   const dirty = state && draft ? !sameRules(state.rules, draft) : false;
-  const profile = useMemo(() => (settings ? profileFromSettings(settings) : null), [settings]);
   const rows = useMemo(() => {
-    if (!draft || !profile) return [];
+    if (!draft || !settings) return [];
     try {
-      // A half-edited window (a month field cleared) shows no preview until it is valid again.
-      return whenProblem(draft.when) ? [] : scorePreview(preview, draft, profile, new Date());
+      return scorePreview(preview, draft, settings, new Date());
     } catch (err) {
       console.error('[rules] preview failed', err);
       return [];
     }
-  }, [draft, preview, profile]);
+  }, [draft, preview, settings]);
 
   async function run(what: string, call: () => Promise<unknown>) {
     setBusy(true);
@@ -364,7 +392,7 @@ export function RulesPage() {
   if (error) {
     return (
       <div>
-        <PageTitle title="Rules" />
+        <PageTitle title="Advanced rules" />
         <div className="mt-5">
           <Banner
             title="The rules could not be loaded."
@@ -382,7 +410,7 @@ export function RulesPage() {
   if (!state || !draft) {
     return (
       <div>
-        <PageTitle title="Rules" />
+        <PageTitle title="Advanced rules" />
         <div className="mt-5 grid grid-cols-[minmax(0,1fr)_380px] gap-5">
           <Skeleton className="h-96" />
           <Skeleton className="h-96" />
@@ -392,7 +420,6 @@ export function RulesPage() {
   }
 
   const saved = state.rules;
-  const problem = whenProblem(draft.when);
   const thresholds = STRICTNESS[draft.strictness];
   const rowProps = (id: string) => ({
     draft,
@@ -417,10 +444,21 @@ export function RulesPage() {
   return (
     <div>
       <div className="mb-5 flex items-end justify-between gap-4">
-        <PageTitle
-          title="Rules"
-          subtitle="Can you apply, then how well it fits. Every reason on a result traces back to one line here."
-        />
+        <div>
+          <Button
+            size="sm"
+            variant="plain"
+            icon={ChevronLeft}
+            className="-ml-2 mb-1"
+            onClick={onBack}
+          >
+            Settings
+          </Button>
+          <PageTitle
+            title="Advanced rules"
+            subtitle="The word lists behind every score. Your search itself is set in Settings."
+          />
+        </div>
         <div className="flex gap-2">
           {state.custom && !dirty && (
             <Button icon={RotateCcw} disabled={busy} onClick={() => setConfirmReset(true)}>
@@ -435,7 +473,7 @@ export function RulesPage() {
           <Button
             variant="primary"
             icon={RefreshCw}
-            disabled={busy || (dirty && problem !== null)}
+            disabled={busy}
             onClick={() =>
               dirty
                 ? void run('Rules saved', () => window.radar.rules.save(draft))
@@ -474,28 +512,28 @@ export function RulesPage() {
           <Card
             id="rules-strictness"
             title="Strictness"
-            description="Fit is out of 100. A posting that passes every gate is Apply or Maybe from these cut-offs, else Skip; results are never deleted."
+            description="The score is out of 100 and decides the label: Strong and Possible start here, the rest is under Hidden."
           >
             <div className="mt-1 mb-2.5 flex h-7 overflow-hidden rounded-sm text-caption font-semibold">
               <div
                 className="flex items-center bg-gray-soft px-2 text-gray"
                 style={{ width: `${thresholds.maybe}%` }}
               >
-                Skip
+                Hidden
               </div>
               <div
                 className="flex items-center bg-amber-soft px-2 text-amber"
                 style={{ width: `${thresholds.apply - thresholds.maybe}%` }}
               >
-                Maybe ≥ {thresholds.maybe}
+                Possible ≥ {thresholds.maybe}
               </div>
               <div className="flex flex-1 items-center bg-green-soft px-2 text-green">
-                Apply ≥ {thresholds.apply}
+                Strong ≥ {thresholds.apply}
               </div>
             </div>
             <Row
               title="How picky"
-              description="Strict keeps Apply for the best matches; Relaxed shows more"
+              description="Strict keeps Strong for the best matches; Relaxed shows more"
               changed={saved.strictness !== draft.strictness}
               control={
                 <SegmentedControl
@@ -510,90 +548,24 @@ export function RulesPage() {
           </Card>
 
           <Card
-            id="rules-when"
-            title="When"
-            description="When you are free and how long you can stay. An internship that states a period or length outside these waits at Maybe for you to check (a regular job is out); one that states none passes."
-          >
-            <FixedRow
-              title="Free from"
-              description="The first month you can start"
-              control={
-                <TextInput
-                  size="sm"
-                  type="month"
-                  aria-label="Free from"
-                  value={draft.when.from}
-                  onChange={(e) => setDraft(setWhen(draft, { from: e.target.value }))}
-                />
-              }
-            />
-            <FixedRow
-              title="Free until"
-              description="The last month you can work"
-              control={
-                <TextInput
-                  size="sm"
-                  type="month"
-                  aria-label="Free until"
-                  value={draft.when.to}
-                  onChange={(e) => setDraft(setWhen(draft, { to: e.target.value }))}
-                />
-              }
-            />
-            <FixedRow
-              title="Length in months"
-              description="Shortest you want (a period must give you this much inside your window) and longest you can stay. A PFE is not checked."
-              control={
-                <div className="flex items-center gap-1.5 text-subhead text-fg-2">
-                  <TextInput
-                    size="sm"
-                    type="number"
-                    min={0.5}
-                    max={24}
-                    step={0.5}
-                    className="w-14"
-                    aria-label="Shortest length in months"
-                    value={draft.when.minMonths}
-                    onChange={(e) =>
-                      setDraft(setWhen(draft, { minMonths: Number(e.target.value) }))
-                    }
-                  />
-                  to
-                  <TextInput
-                    size="sm"
-                    type="number"
-                    min={0.5}
-                    max={24}
-                    step={0.5}
-                    className="w-14"
-                    aria-label="Longest length in months"
-                    value={draft.when.maxMonths}
-                    onChange={(e) =>
-                      setDraft(setWhen(draft, { maxMonths: Number(e.target.value) }))
-                    }
-                  />
-                </div>
-              }
-            />
-            {problem && <div className="pt-1 text-footnote text-red">{problem}</div>}
-          </Card>
-
-          <Card
             id="rules-out"
             title="Out"
-            description="Any one of these puts a posting out (Skip), with that reason."
+            description="Any one of these filters a posting out before it is scored. It is listed under Hidden with the reason."
           >
             {OUT_LISTS.map((id) => listRow(id))}
             <FixedRow
-              title="Not an internship"
-              description="When Settings > Search mode is internships only"
+              title="Not what you look for"
+              description="Regular jobs while you search internships, or jobs above your experience (Settings). These are not stored at all"
             />
             <FixedRow
               title="Wrong workplace"
               description="On-site or hybrid when you want remote only, remote when you want on-site only (Settings)"
             />
             <FixedRow title="Deadline passed" description="The posting's deadline is over" />
-            <FixedRow title="Wrong time or too long" description="Outside your window in When" />
+            <FixedRow
+              title="Somewhere else"
+              description="In a region you do not search (Settings). Your own country always stays"
+            />
             <FixedRow
               title="Remote from somewhere else"
               description="“Remote (US)” when you do not live there (Where you can work)"
@@ -674,8 +646,8 @@ export function RulesPage() {
 
           <Card
             id="rules-fit"
-            title="Fit"
-            description="Ranks what passed the gates. Each part has a fixed share of 100, so a score reads the same everywhere."
+            title="Score"
+            description="Each part has a fixed share of 100, so a score reads the same everywhere."
           >
             <FixedRow
               title="Role"
@@ -693,34 +665,56 @@ export function RulesPage() {
                     !sameList(saved.role.groups[i]?.terms ?? [], g.terms)
                   }
                   control={
-                    <SegmentedControl
-                      label={`${g.label} level`}
-                      value={g.level}
-                      segments={LEVEL_SEGMENTS}
-                      onChange={(v) => setDraft(setGroupLevel(draft, i, v))}
-                    />
+                    FIELDS.some((f) => f.group === g.label) ? (
+                      <span className="text-footnote text-fg-3">Set by Your field in Settings</span>
+                    ) : (
+                      <SegmentedControl
+                        label={`${g.label} level`}
+                        value={g.level}
+                        segments={LEVEL_SEGMENTS}
+                        onChange={(v) => setDraft(setGroupLevel(draft, i, v))}
+                      />
+                    )
                   }
                   list={roleGroupList(i)}
                   {...rowProps(`role-${i}`)}
                 />
               ))}
             </div>
+            {settings && (
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3.5 hairline-t border-line py-2">
+                <div>
+                  <div className="text-body font-medium">Your own role words</div>
+                  <div className="mb-2 text-footnote text-fg-3">
+                    A title with one of these counts as a Good role
+                  </div>
+                  <OwnRoles
+                    roles={settings.rolesOfInterest}
+                    onChange={(v) => void update('rolesOfInterest', v)}
+                  />
+                </div>
+                <Points>up to {ROLE_POINTS.good}</Points>
+              </div>
+            )}
             {listRow('skills', <Points>up to {FIT_MAX.skills}</Points>)}
             {listRow('tech')}
-            {listRow('watchlist', <Points>+{FIT_MAX.company}</Points>)}
-            {listRow('visa', <Points>+{PERK_POINTS.visa}</Points>)}
-            {listRow('paid', <Points>+{PERK_POINTS.paid}</Points>)}
-            <FixedRow
-              title="Preference"
-              description={fitPart('preference').description}
-              control={<Points>up to {FIT_MAX.preference}</Points>}
-            />
+            {listRow('watchlist', <Points>+{EXTRA_POINTS.watchlist}</Points>)}
+            {listRow('visa', <Points>+{EXTRA_POINTS.visa}</Points>)}
+            {listRow('paid', <Points>+{EXTRA_POINTS.paid}</Points>)}
+            {(['access', 'when', 'length', 'experience'] as const).map((id) => (
+              <FixedRow
+                key={id}
+                title={fitPart(id).label}
+                description={fitPart(id).description}
+                control={<Points>up to {FIT_MAX[id]}</Points>}
+              />
+            ))}
           </Card>
 
           <Card
             id="rules-checks"
             title="Checks"
-            description="Not a reason to skip, but Apply waits at Maybe until you have checked."
+            description="Something to check first: the score stays under Strong until you have."
           >
             {CHECK_LISTS.map((id) => listRow(id))}
             <FixedRow
@@ -731,11 +725,16 @@ export function RulesPage() {
               title="GPA asked"
               description="“GPA 3.5/4”, “top 10% of class”: compared with your grade in Settings by you"
             />
-            <FixedRow title="Posting in another language" description="Not in English or French" />
             <FixedRow
-              title="No role named"
-              description="A high fit whose title names none of your roles"
+              title="Wrong time or too long"
+              description="A stated period or length outside your dates in Settings"
             />
+            <FixedRow
+              title="Old posting"
+              description="Published over a year ago, no fitting dates"
+            />
+            <FixedRow title="Posting in another language" description="Not in English or French" />
+            <FixedRow title="No role named" description="The title names none of your roles" />
           </Card>
         </div>
 

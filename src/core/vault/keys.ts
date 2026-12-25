@@ -31,17 +31,6 @@ export const DEFAULT_SCRYPT: ScryptParams = { N: 2 ** 17, r: 8, p: 1 };
 
 const b64 = z.string().regex(/^[A-Za-z0-9+/]+=*$/);
 const wrappedSchema = z.strictObject({ iv: b64, tag: b64, data: b64 });
-/** The online account this computer's data belongs to (Phase 2); absent before one is linked. */
-const accountSchema = z.strictObject({
-  userId: z.uuid(),
-  email: z.email(),
-  /** How the user signs in. Email users unlock with their account password; Google users with
-   * a separate password chosen for this computer. */
-  provider: z.enum(['email', 'google']),
-  linkedAt: z.iso.datetime(),
-});
-export type LinkedAccount = z.output<typeof accountSchema>;
-
 const keyFileSchema = z.strictObject({
   version: z.literal(1),
   createdAt: z.iso.datetime(),
@@ -60,7 +49,8 @@ const keyFileSchema = z.strictObject({
     /** When the user confirmed they saved this recovery key; null until then. */
     confirmedAt: z.iso.datetime().nullable(),
   }),
-  account: accountSchema.optional(),
+  /** Written while Radar had online accounts; read for old files and dropped at the next write. */
+  account: z.unknown().optional(),
 });
 export type KeyFile = z.output<typeof keyFileSchema>;
 type Wrapped = z.output<typeof wrappedSchema>;
@@ -220,35 +210,7 @@ export async function unlockWithPassword(file: KeyFile, password: string): Promi
 }
 
 export function unlockWithRecoveryKey(file: KeyFile, recoveryKey: string): Buffer {
-  return unwrapRecoveryPart(file.recovery, recoveryKey);
-}
-
-/**
- * The data key wrapped by the recovery key, without local state: what the account keeps online
- * so a new device can join with the recovery key (it opens nothing without it).
- */
-export const recoveryPartSchema = z.strictObject({
-  kdf: z.literal('hkdf-sha256'),
-  salt: b64,
-  wrapped: wrappedSchema,
-});
-export type RecoveryPart = z.output<typeof recoveryPartSchema>;
-
-export function recoveryPartOf(file: KeyFile): RecoveryPart {
-  const { kdf, salt, wrapped } = file.recovery;
-  return { kdf, salt, wrapped };
-}
-
-export function sameRecoveryPart(a: RecoveryPart, b: RecoveryPart): boolean {
-  return (
-    a.salt === b.salt &&
-    a.wrapped.iv === b.wrapped.iv &&
-    a.wrapped.tag === b.wrapped.tag &&
-    a.wrapped.data === b.wrapped.data
-  );
-}
-
-export function unwrapRecoveryPart(part: RecoveryPart, recoveryKey: string): Buffer {
+  const part = file.recovery;
   const bytes = parseRecoveryKey(recoveryKey);
   if (!bytes) throw new WrongSecretError('recovery key');
   const key = unwrap(
@@ -258,51 +220,6 @@ export function unwrapRecoveryPart(part: RecoveryPart, recoveryKey: string): Buf
   );
   if (!key) throw new WrongSecretError('recovery key');
   return key;
-}
-
-/**
- * A device joining an account: the account's data key (opened with the recovery key) under this
- * computer's password, and the account's recovery part (already saved, so confirmed).
- */
-export async function createKeysFrom(
-  dataKey: Buffer,
-  password: string,
-  recovery: RecoveryPart,
-  now: Date,
-  params: ScryptParams = DEFAULT_SCRYPT,
-): Promise<KeyFile> {
-  const problem = passwordProblem(password);
-  if (problem) throw new Error(problem);
-  return {
-    version: 1,
-    createdAt: now.toISOString(),
-    password: await passwordPart(dataKey, password, params),
-    recovery: { ...recovery, confirmedAt: now.toISOString() },
-  };
-}
-
-/**
- * This computer's data key under a recovery key the user already has (the account's), so one
- * recovery key opens every device. The previous recovery key stops working here.
- */
-export function rewrapRecovery(
-  file: KeyFile,
-  dataKey: Buffer,
-  recoveryKey: string,
-  now: Date,
-): KeyFile {
-  const bytes = parseRecoveryKey(recoveryKey);
-  if (!bytes) throw new WrongSecretError('recovery key');
-  const salt = randomBytes(16);
-  return {
-    ...file,
-    recovery: {
-      kdf: 'hkdf-sha256',
-      salt: salt.toString('base64'),
-      wrapped: wrap(recoveryWrappingKey(bytes, salt), dataKey, 'radar:recovery'),
-      confirmedAt: now.toISOString(),
-    },
-  };
 }
 
 /** The same data key under a new password (after a reset); the recovery wrapping is kept. */
@@ -326,15 +243,6 @@ export function reissueRecoveryKey(
   return { file: { ...file, recovery: part }, recoveryKey };
 }
 
-/** Records the account the data belongs to; another account can then not open it. */
-export function linkAccount(
-  file: KeyFile,
-  account: Omit<LinkedAccount, 'linkedAt'>,
-  now: Date,
-): KeyFile {
-  return { ...file, account: { ...account, linkedAt: now.toISOString() } };
-}
-
 export function confirmRecoveryKey(file: KeyFile, now: Date): KeyFile {
   return { ...file, recovery: { ...file.recovery, confirmedAt: now.toISOString() } };
 }
@@ -351,6 +259,7 @@ export function readKeyFile(dataDir: string): KeyFile | null {
   }
   const parsed = keyFileSchema.safeParse(raw);
   if (!parsed.success) throw new Error(`${path} is damaged: ${z.prettifyError(parsed.error)}`);
+  delete parsed.data.account;
   return parsed.data;
 }
 

@@ -67,10 +67,10 @@ export function Badge({
 export type Verdict = 'apply' | 'maybe' | 'needs_review' | 'skip';
 
 const VERDICTS: Record<Verdict, { label: string; tone: BadgeTone }> = {
-  apply: { label: 'Apply', tone: 'green' },
-  maybe: { label: 'Maybe', tone: 'amber' },
+  apply: { label: 'Strong', tone: 'green' },
+  maybe: { label: 'Possible', tone: 'amber' },
   needs_review: { label: 'Needs review', tone: 'accent' },
-  skip: { label: 'Skip', tone: 'gray' },
+  skip: { label: 'Hidden', tone: 'gray' },
 };
 
 /** Verdict badge; `null` (not scored yet) renders a quiet outline. */

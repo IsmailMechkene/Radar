@@ -36,6 +36,8 @@ export const sourceRowSchema = z.object({
   paused: sqliteBool,
   /** Added on the Sources page; only these can be deleted. */
   added_by_user: sqliteBool,
+  /** Postings kept (inside the search) from the last scan; null before one or after a change. */
+  last_kept: z.int().nullable().default(null),
 });
 export type SourceRow = z.output<typeof sourceRowSchema>;
 
@@ -112,8 +114,8 @@ export type OpportunitySourceRow = z.output<typeof opportunitySourceRowSchema>;
 
 /**
  * Explainable score (SPEC section 6). Written by the rules engine into score_breakdown_json;
- * `summary` is the one-line reason shown under a row title. Version 3: gates (can you apply:
- * yes, unclear or no), fit parts (points out of `max`), out reasons and checks. Version 2
+ * `summary` is the one-line reason shown under a row title. Version 3: fit parts (points out
+ * of `max`, some with a state: yes, unclear or no), out reasons and checks. Version 2
  * (weighted factors and bonuses) and version 1 (point weights, no `kind`) stay readable until the
  * posting is re-scored.
  */
@@ -185,4 +187,6 @@ export type OpportunitySourceLink = z.output<typeof opportunitySourceLinkSchema>
 export type OpportunityDetail = Omit<OpportunityRow, 'score_breakdown_json'> & {
   breakdown: ScoreBreakdown | null;
   sources: OpportunitySourceLink[];
+  /** The same role posted for other places (shown as one row in the list). */
+  otherPlaces: { id: number; location: string | null; url: string }[];
 };

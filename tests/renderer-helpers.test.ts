@@ -22,12 +22,12 @@ import {
 } from '../src/renderer/src/lib/settings-helpers';
 
 describe('score ring', () => {
-  it('colors by the design thresholds', () => {
+  it('colors by the same bands as the labels', () => {
     expect(ringTone(92)).toBe('green');
-    expect(ringTone(75)).toBe('green');
-    expect(ringTone(74)).toBe('amber');
-    expect(ringTone(55)).toBe('amber');
-    expect(ringTone(54)).toBe('gray');
+    expect(ringTone(70)).toBe('green');
+    expect(ringTone(69)).toBe('amber');
+    expect(ringTone(45)).toBe('amber');
+    expect(ringTone(44)).toBe('gray');
   });
 
   it('clamps and rounds', () => {

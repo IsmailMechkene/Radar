@@ -1,5 +1,5 @@
 import { CircleDashed, Clock, Minus } from 'lucide-react';
-import type { OpportunityListItem } from '../../../../shared/ipc';
+import type { OpportunityPageItem } from '../../../../shared/ipc';
 import { VerdictBadge } from '../../../components/Badge';
 import { OrgAvatar } from '../../../components/Brand';
 import { Icon } from '../../../components/Icon';
@@ -12,6 +12,7 @@ import {
   deadlineChip,
   monogram,
   monogramHue,
+  placeLine,
   REMOTE_LABELS,
   type Ctx,
   type DeadlineTone,
@@ -30,7 +31,7 @@ function StripCard({
   ctx,
   onOpen,
 }: {
-  item: OpportunityListItem;
+  item: OpportunityPageItem;
   ctx: Ctx;
   onOpen: () => void;
 }) {
@@ -52,7 +53,7 @@ function StripCard({
         {item.title}
       </div>
       <div className="-mt-1.5 truncate text-footnote text-fg-2">
-        {[item.org, item.location].filter(Boolean).join(' · ')}
+        {[item.org, item.location && placeLine(item)].filter(Boolean).join(' · ')}
       </div>
       <div className="flex flex-wrap gap-1.5">
         <MetaChip label={REMOTE_LABELS[item.remote_type]} icon={REMOTE_ICONS[item.remote_type]} />
@@ -72,7 +73,7 @@ function StripCard({
 }
 
 interface NewStripProps {
-  items: OpportunityListItem[];
+  items: OpportunityPageItem[];
   total: number;
   ctx: Ctx;
   columns: number;

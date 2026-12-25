@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import type { CopilotItem, CopilotStatus } from '../../../../shared/ipc';
 import { cleanIpcError } from '../../lib/settings-helpers';
 import { useScan } from '../../state/scan';
-import { useSyncVersion } from '../../state/sync-version';
 
 /** Copilot items and the live queue status; reloads after each review, scan and sync. */
 export function useCopilot() {
@@ -26,10 +25,9 @@ export function useCopilot() {
   );
 
   const scanVersion = useScan().version;
-  const synced = useSyncVersion();
   useEffect(() => {
     void reload();
-  }, [reload, scanVersion, synced]);
+  }, [reload, scanVersion]);
 
   useEffect(() => {
     window.radar.copilot.status().then(setStatus, (err: unknown) => {

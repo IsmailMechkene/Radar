@@ -1,8 +1,6 @@
-// seeds/rules.json (SPEC section 6), version 3. Three questions, answered separately:
-// 1. Can you apply? Gates (out lists, when you are free, how long, where you can work) put a
-//    posting out with one reason; checks hold Apply at Maybe until you have looked.
-// 2. Do you want it? Fit out of 100 (role, skills, company, perks, preference) ranks the rest.
-// 3. The verdict comes from a small table over both (engine.ts), Strictness sets the fit cut-offs.
+// seeds/rules.json (SPEC section 6), version 3. The out lists put a posting out before it is
+// scored; the rest feeds one score out of 100 (engine.ts), and Strictness sets where Strong and
+// Possible start on it. Your search (Settings) fills in `when`, role levels and home country.
 // Versions 1 and 2 (saved or synced) are converted on read and keep every list they had, except
 // version 2's student words, which only fed a factor that every posting maxed out.
 import { z } from 'zod';
@@ -23,19 +21,19 @@ const months = z.number().min(0.5).max(24);
 
 export const strictnessSchema = z.enum(['relaxed', 'normal', 'strict']);
 export type Strictness = z.output<typeof strictnessSchema>;
-/** Role points: top 45, good 35, some 20 (ROLE_POINTS in engine.ts). */
+/** Role points: ROLE_POINTS in engine.ts. */
 export const roleLevelSchema = z.enum(['top', 'good', 'some']);
 export type RoleLevel = z.output<typeof roleLevelSchema>;
 /**
- * How hard it is for you to work on site in a country: easy (the gate passes), possible (passes,
- * with a note that you need a visa), hard (Apply waits until you have checked).
+ * How hard it is for you to work on site in a country: easy (full points), possible (fewer
+ * points, with a note that you need a visa), hard (few points, and Strong waits for a check).
  */
 export const accessSchema = z.enum(['easy', 'possible', 'hard']);
 export type Access = z.output<typeof accessSchema>;
 
 export const rulesSchema = z.strictObject({
   version: z.literal(3),
-  /** Where Apply and Maybe start on the fit score (STRICTNESS in thresholds.ts). */
+  /** Where Strong and Possible start on the score (STRICTNESS in thresholds.ts). */
   strictness: strictnessSchema,
   /** When you are free and how long you can stay. */
   when: z
@@ -90,7 +88,7 @@ export const rulesSchema = z.strictObject({
   }),
   /** Companies you follow. */
   watchlist: terms,
-  /** Not a blocker, but Apply waits until you have checked (school agreements only inform). */
+  /** Not a blocker, but Strong waits until you have checked (school agreements only inform). */
   checks: z.strictObject({ workAuth: terms, experience: terms, agreement: terms }),
 });
 

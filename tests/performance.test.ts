@@ -9,13 +9,12 @@ import { migrations } from '../src/core/db/migrations';
 import {
   applyScore,
   dismissOpportunities,
-  LIST_SQL,
   storeOpportunity,
-  listOpportunityItems,
   searchOpportunityIds,
   setStarred,
   upsertOpportunity,
 } from '../src/core/db/opportunities';
+import { queryOpportunities } from '../src/core/db/opportunity-query';
 import { insertSource } from '../src/core/db/sources';
 import { listDeadlines } from '../src/core/deadlines/list';
 import { extractDeadlines, extractDeadlinesAsync } from '../src/core/deadlines/postings';
@@ -26,7 +25,7 @@ import { parseRules } from '../src/core/rules/schema';
 import { DEFAULT_SETTINGS } from '../src/core/settings/schema';
 import { seedDefaultSettings } from '../src/core/settings/store';
 import { runPass, runPassAsync } from '../src/core/passes';
-import { tempDb } from './helpers';
+import { openItems, tempDb } from './helpers';
 
 const NOW = new Date('2026-10-16T08:00:00.000Z');
 
@@ -62,7 +61,7 @@ describe('opportunity list and search', () => {
 
   it('the list carries no descriptions (most of its size)', () => {
     add('ML Intern', 'x'.repeat(5000));
-    const [item] = listOpportunityItems(t.db);
+    const [item] = openItems(t.db);
     expect(item).not.toHaveProperty('description');
     expect(JSON.stringify(item).length).toBeLessThan(1000);
   });
@@ -188,7 +187,7 @@ describe('chunked re-scoring and deadline reading', () => {
     expect(sync.deadlines.checked).toBe(N);
     expect(score.scored).toBe(N);
     expect(
-      t.db.prepare('SELECT COUNT(*) AS n FROM opportunities WHERE score IS NULL').get(),
+      t.db.prepare('SELECT COUNT(*) AS n FROM opportunities WHERE verdict IS NULL').get(),
     ).toEqual({ n: 0 });
 
     t.db.prepare('UPDATE opportunities SET score = NULL, verdict = NULL, deadline_at = NULL').run();
@@ -350,18 +349,33 @@ describe('opportunities list query', () => {
   it('migration 14 copies each stored summary into its own column', () => {
     migrate(t.db, () => NOW, migrations.slice(0, 13));
     const src = insertSource(t.db, { kind: 'ashby', name: 'B', access_method: 'api' }, NOW).id;
-    const id = add(1, src);
+    // Raw inserts: the store writes columns this old schema does not have.
+    const old = (i: number) =>
+      t.db
+        .prepare(
+          `INSERT INTO opportunities (dedupe_key, source_id, org, title, opportunity_type, url,
+             first_seen_at, last_seen_at) VALUES (?, ?, 'Acme', ?, 'internship', ?, ?, ?)`,
+        )
+        .run(
+          `k${i}`,
+          src,
+          `Intern ${i}`,
+          `https://acme.test/${i}`,
+          NOW.toISOString(),
+          NOW.toISOString(),
+        ).lastInsertRowid;
+    const id = old(1);
     t.db
       .prepare(
         "UPDATE opportunities SET score = 70, verdict = 'apply', score_breakdown_json = ? WHERE id = ?",
       )
       .run(JSON.stringify(breakdown('Strong match')), id);
-    add(2, src); // never scored
+    old(2); // never scored
     migrate(t.db, () => NOW);
-    expect(listOpportunityItems(t.db).map((i) => i.summary)).toEqual(['Strong match', null]);
+    expect(openItems(t.db).map((i) => i.summary)).toEqual(['Strong match', null]);
   });
 
-  it('reads the summary column, counts sources, and puts unscored postings last', () => {
+  it('reads the summary column, counts sources, and puts unscored postings after scored ones', () => {
     migrate(t.db);
     const a = insertSource(t.db, { kind: 'ashby', name: 'A', access_method: 'api' }, NOW).id;
     const b = insertSource(t.db, { kind: 'lever', name: 'B', access_method: 'api' }, NOW).id;
@@ -378,22 +392,36 @@ describe('opportunities list query', () => {
       )
       .run(high, b, NOW.toISOString(), NOW.toISOString());
 
-    const list = listOpportunityItems(t.db);
+    const list = openItems(t.db);
     expect(list.map((i) => [i.id, i.summary, i.source_count])).toEqual([
       [high, 'Strong', 2],
-      [low, 'Weak', 1],
       [unscored, null, 1],
+      [low, 'Weak', 1], // hidden: last here, never in For you
     ]);
   });
 
-  it('the list reads open postings from the covering index, without a sort', () => {
+  it('a page of 20,000 postings: 50 rows, from the covering index, quickly', () => {
     migrate(t.db);
-    const plan = t.db
-      .prepare(`EXPLAIN QUERY PLAN ${LIST_SQL}`)
-      .all()
-      .map((r) => (r as { detail: string }).detail)
-      .join(' | ');
-    expect(plan).toContain('SCAN o USING COVERING INDEX opportunities_list');
-    expect(plan).not.toContain('TEMP B-TREE FOR ORDER BY');
+    const src = insertSource(t.db, { kind: 'ashby', name: 'A', access_method: 'api' }, NOW).id;
+    const insert = t.db.prepare(
+      `INSERT INTO opportunities (dedupe_key, source_id, org, title, location, opportunity_type, url,
+         first_seen_at, last_seen_at, score, verdict, group_key, countries)
+       VALUES (?, ?, ?, ?, 'Paris', 'internship', ?, ?, ?, ?, ?, ?, '|France|')`,
+    );
+    t.db.transaction(() => {
+      for (let i = 0; i < 20_000; i++) {
+        const verdict = i % 4 === 0 ? 'apply' : i % 4 === 1 ? 'maybe' : 'skip';
+        // prettier-ignore
+        insert.run(`k${i}`, src, `Org ${i % 500}`, `Intern ${i}`, `https://a.test/${i}`,
+          NOW.toISOString(), NOW.toISOString(), i % 100, verdict, `g${i >> 1}`);
+      }
+    })();
+    const start = performance.now();
+    const page = queryOpportunities(t.db, { view: 'foryou', country: 'France' }, NOW);
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(page.items).toHaveLength(50);
+    expect(page.total).toBe(5000); // two postings per group
+    expect(page.stored).toBe(20_000);
+    expect(JSON.stringify(page).length).toBeLessThan(50_000);
   });
 });

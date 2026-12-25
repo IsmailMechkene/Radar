@@ -1,6 +1,6 @@
 import { Radar, Star } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
-import type { OpportunityListItem } from '../../../../shared/ipc';
+import type { OpportunityPageItem } from '../../../../shared/ipc';
 import { Badge, VerdictBadge } from '../../../components/Badge';
 import { Checkbox } from '../../../components/Checkbox';
 import { Icon } from '../../../components/Icon';
@@ -10,10 +10,16 @@ import { Shimmer, Skeleton } from '../../../components/Skeleton';
 import { RowTitle, TableRow } from '../../../components/TableRow';
 import { cn } from '../../../components/lib/cn';
 import { shortAge } from '../../lib/dates';
-import { deadlineChip, REMOTE_LABELS, type Ctx, type DeadlineTone } from '../../lib/opportunities';
+import {
+  deadlineChip,
+  placeLine,
+  REMOTE_LABELS,
+  type Ctx,
+  type DeadlineTone,
+} from '../../lib/opportunities';
 import { REMOTE_ICONS, sourceIcon } from './icons';
 
-type Item = OpportunityListItem;
+type Item = OpportunityPageItem;
 
 /** Design column templates: wide (window >= 1200 px) shows Remote, Source and Posted. */
 export const COLUMNS = {
@@ -55,7 +61,7 @@ function Header({ wide }: { wide: boolean }) {
         </>
       )}
       {cell('Deadline')}
-      {cell('Verdict')}
+      {cell('Match')}
       <span role="columnheader" aria-label="Starred" />
     </div>
   );
@@ -120,7 +126,7 @@ const Row = memo(function Row({
       </div>
       <RowTitle title={item.title} lead={item.org} detail={item.summary ?? ''} />
       <div role="cell" className="truncate text-subhead text-fg-2">
-        {item.location ?? '—'}
+        {placeLine(item)}
       </div>
       {wide && (
         <>

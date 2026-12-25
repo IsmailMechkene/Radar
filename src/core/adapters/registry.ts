@@ -4,6 +4,8 @@ import { arbeitnowAdapter } from './arbeitnow';
 import { ashbyAdapter } from './ashby';
 import { franceTravailAdapter } from './france-travail';
 import { greenhouseAdapter } from './greenhouse';
+import { himalayasAdapter } from './himalayas';
+import { internradarAdapter } from './internradar';
 import { leverAdapter } from './lever';
 import { recruiteeAdapter } from './recruitee';
 import type { Adapter } from './types';
@@ -14,6 +16,8 @@ export const ADAPTERS: Readonly<Record<string, Adapter>> = {
   [arbeitnowAdapter.kind]: arbeitnowAdapter as Adapter,
   [franceTravailAdapter.kind]: franceTravailAdapter as Adapter,
   [greenhouseAdapter.kind]: greenhouseAdapter as Adapter,
+  [himalayasAdapter.kind]: himalayasAdapter as Adapter,
+  [internradarAdapter.kind]: internradarAdapter as Adapter,
   [leverAdapter.kind]: leverAdapter as Adapter,
   [recruiteeAdapter.kind]: recruiteeAdapter as Adapter,
 };

@@ -12,8 +12,7 @@
 // - Lengths: "6 months", "6-month", "12 weeks", "3 to 6 months", "stage de 6 mois". Phrases about
 //   experience, probation, "within/every/past N months" are ignored.
 
-const fold = (s: string) =>
-  s.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").toLowerCase();
+import { fold } from '../text';
 
 const MONTHS: Record<string, number> = {
   january: 0,
@@ -92,8 +91,10 @@ const SEASON_YEAR = new RegExp(
   'gu',
 );
 const YEAR_SEASON = new RegExp(`${B}${YEAR}[ \\-–/]+${SEASON}${E}`, 'gu');
+/** The day in "June 14 through August 6, 2027". */
+const DAY = '(?:[ ]\\d{1,2}(?:st|nd|rd|th)?(?!\\d))?';
 const MONTH_RANGE = new RegExp(
-  `${B}${MONTH}[ ]*(?:${YEAR}[ ]*)?(?:-|–|—|to|until|through|au|a|jusqu'(?:a|en)|bis)[ ]*${MONTH}[ ]*,?[ ]*${YEAR}${E}`,
+  `${B}${MONTH}${DAY}[ ]*(?:,?[ ]*${YEAR}[ ]*)?(?:-|–|—|to|until|through|au|a|jusqu'(?:a|en)|bis)[ ]*${MONTH}${DAY}[ ]*,?[ ]*${YEAR}${E}`,
   'gu',
 );
 const MONTH_YEAR = new RegExp(
@@ -214,9 +215,14 @@ const LENGTH = new RegExp(
   'gu',
 );
 const LENGTH_SKIP_BEFORE =
-  /(?:\+|within|every|after|per|last|past|first|least|previous|over the|next|pendant les|dans les|depuis)\W{0,3}$/u;
+  /(?:\+|within|every|after|per|last|past|first|previous|over the|next|pendant les|dans les|depuis)\W{0,3}$/u;
 const LENGTH_SKIP_AFTER =
   /^\+|^\W{0,3}(?:\w+\W{1,3}){0,3}?(?:experience|probation|notice|leave|vacation|conges|paid time)/u;
+
+/** "at least 6 months" is a length only in a sentence about the internship itself. */
+const LEAST_BEFORE = /least\W{0,3}$/u;
+const ABOUT_LENGTH =
+  /duration|duree|dauer|length|internship|stage|period|commit|availab|disponib|placement/;
 
 export interface LengthMention {
   /** Months. */
@@ -234,6 +240,10 @@ export function readLengths(title: string, description: string): LengthMention[]
   const out: LengthMention[] = [];
   for (const m of text.matchAll(LENGTH)) {
     const before = text.slice(Math.max(0, m.index - 20), m.index);
+    if (LEAST_BEFORE.test(before)) {
+      const lead = text.slice(Math.max(0, m.index - 80), m.index);
+      if (!ABOUT_LENGTH.test(lead.split(/[.\n]/).pop()!)) continue;
+    }
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 40);
     if (LENGTH_SKIP_BEFORE.test(before) || LENGTH_SKIP_AFTER.test(after)) continue;
     const weeks = /^(?:weeks?|semaines?|wochen)$/.test(m[3]!);

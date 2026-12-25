@@ -99,7 +99,7 @@ describe('fetch layer: response size', () => {
       { maxBodyBytes: 1024 },
     );
     await expect(streamed.http.get('https://a.test/x')).rejects.toThrow(/larger than 1024 bytes/);
-    expect(MAX_BODY_BYTES).toBe(10 * 1024 * 1024);
+    expect(MAX_BODY_BYTES).toBe(25 * 1024 * 1024);
   });
 
   it('decodes multi-byte text split across chunks', async () => {

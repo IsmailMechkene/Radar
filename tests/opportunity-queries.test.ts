@@ -6,7 +6,6 @@ import {
   applyScore,
   dismissOpportunities,
   getOpportunityDetail,
-  listOpportunityItems,
   restoreOpportunities,
   setStarred,
   upsertOpportunity,
@@ -14,7 +13,7 @@ import {
 import { addOpportunitiesToPipeline, removePipelineRows } from '../src/core/db/pipeline';
 import { insertSource } from '../src/core/db/sources';
 import { clearSampleData, loadSampleData, sampleFileSchema } from '../src/core/dev/sample';
-import { tempDb } from './helpers';
+import { openItems, tempDb } from './helpers';
 
 const NOW = new Date('2026-10-16T08:00:00.000Z');
 const fixture = JSON.parse(
@@ -54,7 +53,7 @@ describe('opportunity queries', () => {
 
   it('lists unscored items and stores the deadline sentence', () => {
     const id = seedOne();
-    const [item] = listOpportunityItems(t.db);
+    const [item] = openItems(t.db);
     expect(item).toMatchObject({ id, score: null, verdict: null, summary: null, starred: false });
     expect(getOpportunityDetail(t.db, id)?.deadline_text).toBe('Apply by 31 March 2027.');
   });
@@ -70,7 +69,7 @@ describe('opportunity queries', () => {
         signals: [{ id: 'role', label: 'Role match', detail: 'ML', points: 70 }],
       },
     });
-    expect(listOpportunityItems(t.db)[0]?.summary).toBe('ML title');
+    expect(openItems(t.db)[0]?.summary).toBe('ML title');
     expect(getOpportunityDetail(t.db, id)?.breakdown?.signals).toHaveLength(1);
     expect(() =>
       applyScore(t.db, id, {
@@ -93,12 +92,12 @@ describe('opportunity queries', () => {
   it('stars, dismisses and restores', () => {
     const id = seedOne();
     expect(setStarred(t.db, [id], true)).toBe(1);
-    expect(listOpportunityItems(t.db)[0]?.starred).toBe(true);
+    expect(openItems(t.db)[0]?.starred).toBe(true);
     expect(dismissOpportunities(t.db, [id], NOW)).toBe(1);
     expect(dismissOpportunities(t.db, [id], NOW)).toBe(0);
-    expect(listOpportunityItems(t.db)).toHaveLength(0);
+    expect(openItems(t.db)).toHaveLength(0);
     expect(restoreOpportunities(t.db, [id])).toBe(1);
-    expect(listOpportunityItems(t.db)).toHaveLength(1);
+    expect(openItems(t.db)).toHaveLength(1);
     expect(() => setStarred(t.db, [], true)).toThrow();
   });
 
@@ -133,7 +132,7 @@ describe('dev sample data', () => {
   it('loads relative to the clock, merges multi-source items and clears completely', () => {
     expect(loadSampleData(t.db, fixture, NOW)).toBe(17);
     expect(loadSampleData(t.db, fixture, NOW)).toBe(17); // replaces, never duplicates
-    const items = listOpportunityItems(t.db);
+    const items = openItems(t.db);
     expect(items).toHaveLength(17);
 
     const hf = items.find((i) => i.title.startsWith('Machine Learning Engineer Intern'))!;
@@ -148,7 +147,7 @@ describe('dev sample data', () => {
 
     addOpportunitiesToPipeline(t.db, [hf.id], NOW);
     expect(clearSampleData(t.db)).toBe(17);
-    expect(listOpportunityItems(t.db)).toHaveLength(0);
+    expect(openItems(t.db)).toHaveLength(0);
     expect(t.db.prepare('SELECT COUNT(*) FROM sources').pluck().get()).toBe(0);
     expect(t.db.prepare('SELECT COUNT(*) FROM pipeline').pluck().get()).toBe(0);
   });

@@ -2,6 +2,7 @@
 // throws; it is skipped and reported in `errors` so the runner can log it (SPEC section 12).
 import { z } from 'zod';
 import type { HttpClient } from '../http/client';
+import type { SearchMode } from '../scope';
 import type { SourceKeys } from '../settings/schema';
 
 export const remoteTypeSchema = z.enum(['remote', 'hybrid', 'onsite', 'unknown']);
@@ -70,6 +71,14 @@ export interface AdapterContext {
   http: HttpClient;
   /** The user's API keys (Settings), for adapters that declare `needsKey`. */
   keys?: SourceKeys;
+  /** What the user looks for and from where, for sources that can be asked. */
+  search?: { mode: SearchMode; homeCountry: string };
+  /** Whether a posting is inside the search: only those need their full text fetched. */
+  wanted?: (item: Pick<RawItem, 'title' | 'opportunity_type'>) => boolean;
+  /** This source was never read before: nothing of it is stored yet. */
+  firstRead?: boolean;
+  /** The stored description of a posting not updated since Radar last saw it, or null. */
+  stored?: (url: string, updatedAt: string | null) => string | null;
 }
 
 export interface Adapter<C = unknown> {
@@ -78,6 +87,11 @@ export interface Adapter<C = unknown> {
   needsKey?: keyof SourceKeys;
   /** A quota-limited API: a source that succeeded less than this many hours ago is not re-scanned. */
   minHoursBetweenScans?: number;
+  /**
+   * Repeats postings from employers' own boards. The employer's version wins: where both list a
+   * role it is one row with the employer's text and link.
+   */
+  aggregator?: true;
   /** Validates `source.config` before anything is fetched. */
   configSchema: z.ZodType<C>;
   /** Fetches and parses. Throws only when the source as a whole fails (network, bad payload). */
@@ -91,6 +105,9 @@ function safeId<T>(idOf: (raw: T) => string | null, raw: T): string | null {
     return null;
   }
 }
+
+/** The search's question about a posting, for parsers that skip the text of unwanted ones. */
+export type Wanted = NonNullable<AdapterContext['wanted']>;
 
 /** Builds a result from per-item parse attempts; anything thrown or invalid becomes an error. */
 export function collect<T>(

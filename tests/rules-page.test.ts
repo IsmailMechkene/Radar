@@ -5,6 +5,7 @@ import { migrate } from '../src/core/db/migrate';
 import { upsertOpportunity } from '../src/core/db/opportunities';
 import { insertSource } from '../src/core/db/sources';
 import { compileRules } from '../src/core/rules/engine';
+import { personalRules } from '../src/core/rules/personal';
 import { profileFromSettings } from '../src/core/rules/profile';
 import { rescoreAll } from '../src/core/rules/rescore';
 import { parseRules } from '../src/core/rules/schema';
@@ -30,9 +31,7 @@ import {
   setCountryAccess,
   setGroupLevel,
   setStrictness,
-  setWhen,
   verdictReason,
-  whenProblem,
 } from '../src/renderer/src/lib/rules';
 import { FIT_MAX } from '../src/core/rules/engine';
 import { tempDb } from './helpers';
@@ -41,7 +40,8 @@ const NOW = new Date('2026-10-16T08:00:00.000Z');
 const defaults = parseRules(
   JSON.parse(readFileSync(join(__dirname, '..', 'seeds', 'rules.json'), 'utf8')),
 );
-const profile = profileFromSettings(DEFAULT_SETTINGS);
+const settings = DEFAULT_SETTINGS;
+const profile = profileFromSettings(settings);
 
 describe('stored rules', () => {
   let t: ReturnType<typeof tempDb>;
@@ -104,7 +104,7 @@ describe('stored rules', () => {
     add('Senior Backend Engineer', 'fulltime');
     add('Sales Intern', 'internship');
     add('Google Summer of Code', 'program');
-    rescoreAll(t.db, compileRules(defaults), profile, NOW);
+    rescoreAll(t.db, compileRules(personalRules(defaults, settings)), profile, NOW);
     const items = previewItems(t.db);
     expect(items.map((i) => i.title).sort()).toEqual([
       'Machine Learning Intern',
@@ -112,27 +112,32 @@ describe('stored rules', () => {
       'Senior Backend Engineer',
     ]);
     // The preview scores exactly as the engine does after saving.
-    const rows = scorePreview(items, defaults, profile, NOW);
+    const rows = scorePreview(items, defaults, settings, NOW);
     for (const r of rows) expect(r.result.score).toBe(r.item.score);
-    expect(rows.every((r) => r.delta === 0)).toBe(true);
+    expect(rows.every((r) => !r.delta && !r.verdictChanged)).toBe(true);
     // Each row says why: the out reason for a Skip, the strongest signals otherwise.
     const senior = rows.find((r) => r.item.title === 'Senior Backend Engineer')!;
-    expect(senior.result.verdict).toBe('skip');
-    expect(verdictReason(senior.result, 40)).toBe('Out: “Senior” in title');
+    expect(senior.result).toMatchObject({ verdict: 'skip', score: null });
+    expect(verdictReason(senior.result, 40)).toBe(
+      'Out: Not an internship (you search internships only)',
+    );
     const ml = rows.find((r) => r.item.title === 'Machine Learning Intern')!;
     expect(verdictReason(ml.result, 40)).toBe(ml.result.breakdown.summary);
     const sales = rows.find((r) => r.item.title === 'Sales Intern')!;
     expect(verdictReason(sales.result, 35)).toBe('Out: “Sales” role, not engineering');
-    const top = defaults.role.groups.findIndex((g) => g.level === 'top');
-    const harsher = scorePreview(items, setGroupLevel(defaults, top, 'some'), profile, NOW);
-    expect(harsher.find((r) => r.item.title === 'Machine Learning Intern')!.delta).toBeLessThan(0);
+    // With no field of yours in the title the preview falls.
+    const other = scorePreview(items, defaults, { ...settings, fields: ['security'] }, NOW);
+    expect(other.find((r) => r.item.title === 'Machine Learning Intern')!.delta).toBeLessThan(0);
   });
 });
 
 describe('rules page edits', () => {
   it('the fit budget adds up to 100; role levels and countries copy on write', () => {
     expect(FIT_PARTS.map((p) => p.id)).toEqual(Object.keys(FIT_MAX));
-    expect(Object.values(FIT_MAX).reduce((n, v) => n + v, 0)).toBe(100);
+    // An internship has When and Length where a regular job has Experience.
+    const { experience, when, length, ...rest } = FIT_MAX;
+    expect(experience).toBe(when + length);
+    expect(Object.values(rest).reduce((n, v) => n + v, when + length)).toBe(100);
     const i = defaults.role.groups.findIndex((g) => g.label === 'Engineering title');
     const eng = setGroupLevel(defaults, i, 'good');
     expect(eng.role.groups[i]!.level).toBe('good');
@@ -146,21 +151,6 @@ describe('rules page edits', () => {
     expect(() => parseRules(added)).not.toThrow();
     expect(removeCountry(added, added.access.countries.length - 1)).toEqual(defaults);
     expect(countryList(us).get(defaults)).toContain('seattle');
-  });
-
-  it('the window: edits, and what cannot be saved', () => {
-    expect(whenProblem(defaults.when)).toBeNull();
-    const later = setWhen(defaults, { from: '2028-02', to: '2028-07', maxMonths: 6 });
-    expect(parseRules(later).when).toEqual({
-      from: '2028-02',
-      to: '2028-07',
-      minMonths: 2,
-      maxMonths: 6,
-    });
-    expect(whenProblem({ ...defaults.when, from: '' })).toBe('Pick a month for both ends');
-    expect(whenProblem({ ...defaults.when, from: '2027-10' })).toMatch(/end after it starts/);
-    expect(whenProblem({ ...defaults.when, minMonths: 4 })).toMatch(/shortest/);
-    expect(() => parseRules({ ...defaults, when: { ...defaults.when, minMonths: 4 } })).toThrow();
   });
 
   it('every list reads and writes its own part of the rules', () => {
@@ -184,7 +174,7 @@ describe('rules page edits', () => {
     expect(sameRules(defaults, setStrictness(defaults, 'relaxed'))).toBe(false);
     expect(sameRules(defaults, structuredClone(defaults))).toBe(true);
     expect(rescoreSummary({ scored: 3, byVerdict: { apply: 1, maybe: 0, skip: 2 } })).toBe(
-      'Re-scored 3: 1 apply, 0 maybe, 2 skip',
+      'Re-scored 3: 1 strong, 0 possible, 2 hidden',
     );
   });
 });

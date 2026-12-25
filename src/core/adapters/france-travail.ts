@@ -156,6 +156,7 @@ export function forgetFranceTravailTokens(): void {
 
 export const franceTravailAdapter: Adapter<FranceTravailConfig> = {
   kind: 'france_travail',
+  aggregator: true,
   needsKey: 'franceTravail',
   minHoursBetweenScans: 12,
   configSchema: franceTravailConfigSchema,

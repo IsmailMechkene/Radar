@@ -15,7 +15,13 @@ export interface ScanServiceDeps {
   onFinished?: (s: ScanSummary) => void;
   /** Runs after storing and before onFinished (re-scoring), so listeners see scored rows. */
   afterScan?: () => void | Promise<void>;
+  /** Runs now and then while a scan is storing, so a long scan shows results as it goes. */
+  duringScan?: () => Promise<void>;
 }
+
+/** First results soon after the start, then at this pace. */
+const FIRST_RESULTS_MS = 5_000;
+const MORE_RESULTS_MS = 30_000;
 
 export function createScanService(deps: ScanServiceDeps) {
   let running = false;
@@ -35,6 +41,22 @@ export function createScanService(deps: ScanServiceDeps) {
       if (stopping) throw new Error('Radar is locked');
       if (running) throw new Error('A scan is already running');
       running = true;
+      const now = deps.now ?? (() => new Date());
+      let due = now().getTime() + FIRST_RESULTS_MS;
+      let fresh = 0;
+      let showing: Promise<void> | null = null;
+      const showResults = (inserted: number) => {
+        fresh += inserted;
+        if (!deps.duringScan || !fresh || showing || stopping || now().getTime() < due) return;
+        fresh = 0;
+        showing = deps
+          .duringScan()
+          .catch((err: unknown) => console.error('[scan] showing first results failed:', err))
+          .finally(() => {
+            showing = null;
+            due = now().getTime() + MORE_RESULTS_MS;
+          });
+      };
       const job = (async () => {
         try {
           const summary = await runScan(deps.db, {
@@ -42,9 +64,13 @@ export function createScanService(deps: ScanServiceDeps) {
             trigger,
             only,
             now: deps.now,
-            onSource: (outcome, done, total) => deps.onProgress?.({ outcome, done, total }),
+            onSource: (outcome, done, total) => {
+              deps.onProgress?.({ outcome, done, total });
+              showResults(outcome.inserted);
+            },
             shouldStop: () => stopping,
           });
+          await showing;
           if (stopping) return summary;
           await deps.afterScan?.();
           deps.onFinished?.(summary);

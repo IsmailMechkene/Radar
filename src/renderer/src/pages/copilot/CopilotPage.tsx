@@ -200,7 +200,8 @@ export function CopilotPage() {
           <Icon icon={Sparkles} size={18} className="text-fg-3" />
           <div className="mt-2 text-headline font-semibold">Nothing to review yet</div>
           <p className="mt-1 max-w-110 text-subhead text-fg-2">
-            Postings your rules mark Apply or Maybe show up here. Run a scan, or loosen the Rules.
+            Postings scored Strong or Possible show up here. Run a scan, or widen your search in
+            Settings.
           </p>
         </div>
       ) : (

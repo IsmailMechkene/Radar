@@ -1,4 +1,4 @@
-import { ChevronDown, X, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, X, type LucideIcon } from 'lucide-react';
 import type { ButtonHTMLAttributes } from 'react';
 import { Icon } from './Icon';
 import { cn } from './lib/cn';
@@ -49,6 +49,36 @@ export function FilterPill({ label, active, onClear, className, ...rest }: Filte
         </button>
       )}
     </span>
+  );
+}
+
+/** On/off pill (26 px, no menu): a filter that is on or off, or one of several choices. */
+export function ChoiceChip({
+  label,
+  on,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  on: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'focus-ring inline-flex h-6.5 items-center gap-1.25 rounded-full px-2.5 text-footnote font-medium whitespace-nowrap',
+        'transition-[background-color,filter] duration-(--duration-base) ease-out enabled:hover:brightness-97',
+        on ? 'bg-accent-soft text-accent-text' : 'bg-surface hairline border-line-2',
+      )}
+    >
+      {on && <Icon icon={Check} size={12} stroke={2} />}
+      {label}
+    </button>
   );
 }
 

@@ -20,12 +20,14 @@ import {
   WrongSecretError,
 } from './core/vault/keys';
 import { createHttpClient, HttpError, RobotsDisallowedError } from './core/http/client';
+import { fillDerived } from './core/derived';
 import { extractDeadlines } from './core/deadlines/postings';
 import { defaultDataDir } from './core/paths';
 import { parseSeedPrograms, syncSeedPrograms } from './core/programs/seeds';
 import { isQuietTime } from './core/reminders/quiet';
 import { fireDue, syncReminders } from './core/reminders/store';
 import { compileRules } from './core/rules/engine';
+import { personalRules } from './core/rules/personal';
 import { profileFromSettings } from './core/rules/profile';
 import { rescoreAll } from './core/rules/rescore';
 import { parseRules } from './core/rules/schema';
@@ -284,12 +286,14 @@ function rescoreDb(db: ReturnType<typeof openDatabase>): string {
   );
   const effective = effectiveRules(db, defaults);
   if (effective.error) console.error(effective.error);
-  const rules = compileRules(effective.rules);
   seedDefaultSettings(db);
+  fillDerived(db);
+  const settings = getAllSettings(db);
+  const rules = compileRules(personalRules(effective.rules, settings));
   extractDeadlines(db, getSetting(db, 'timezone'));
-  const r = rescoreAll(db, rules, profileFromSettings(getAllSettings(db)), new Date());
+  const r = rescoreAll(db, rules, profileFromSettings(settings), new Date());
   const v = r.byVerdict;
-  return `Scored ${r.scored}: ${v.apply} apply, ${v.maybe} maybe, ${v.skip} skip`;
+  return `Scored ${r.scored}: ${v.apply} strong, ${v.maybe} possible, ${v.skip} hidden`;
 }
 
 async function rescoreCommand(args: Args): Promise<number> {

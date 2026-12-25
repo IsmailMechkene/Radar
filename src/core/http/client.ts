@@ -25,11 +25,21 @@ export interface HttpCache {
 
 export class MemoryCache implements HttpCache {
   private readonly map = new Map<string, CacheEntry>();
+  private size = 0;
+  /** `maxChars`: the most text kept; the entries written longest ago go first. */
+  constructor(private readonly maxChars = 40_000_000) {}
   get(url: string) {
     return this.map.get(url);
   }
   set(url: string, entry: CacheEntry) {
+    this.size += entry.body.length - (this.map.get(url)?.body.length ?? 0);
+    this.map.delete(url);
     this.map.set(url, entry);
+    for (const [old, e] of this.map) {
+      if (this.size <= this.maxChars) break;
+      this.map.delete(old);
+      this.size -= e.body.length;
+    }
   }
 }
 
@@ -114,7 +124,7 @@ const RETRYABLE = (status: number) => status === 429 || status >= 500;
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 5;
 /** Largest body read (a job board or careers page is far smaller); bigger is an error. */
-export const MAX_BODY_BYTES = 10 * 1024 * 1024;
+export const MAX_BODY_BYTES = 25 * 1024 * 1024;
 /** RFC 9309 2.5: crawlers may stop reading robots.txt after 500 KiB. */
 const ROBOTS_MAX_BYTES = 512 * 1024;
 

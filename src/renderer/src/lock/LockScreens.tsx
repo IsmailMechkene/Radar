@@ -10,8 +10,8 @@ import {
   KeyRound,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import type { AccountInfo, AuthStatus } from '../../../shared/ipc';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import type { AuthStatus } from '../../../shared/ipc';
 import {
   newPasswordProblem,
   passwordChecks,
@@ -184,18 +184,6 @@ export function useAuthAction(onDone: (s: AuthStatus) => void) {
     );
   };
   return { busy, error, setError, run };
-}
-
-/** Counts down from `seconds` (resend links and codes); restart() starts it again. */
-export function useCountdown(seconds: number) {
-  const [left, setLeft] = useState(seconds);
-  useEffect(() => {
-    if (left <= 0) return;
-    const t = setTimeout(() => setLeft((l) => l - 1), 1000);
-    return () => clearTimeout(t);
-  }, [left]);
-  const label = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-  return { left, label, restart: () => setLeft(seconds) };
 }
 
 /** Password field with a show/hide button at its end. */
@@ -402,8 +390,8 @@ export function RecoveryKeyScreen({
   return (
     <LockFrame>
       <Heading title="Save your recovery key" icon={KeyRound}>
-        If you forget your password, this key is the only way to open your data, here and on your
-        other computers. Radar shows it once. Keep it somewhere safe, away from this computer.
+        If you forget your password, this key is the only way to open your data. Radar shows it
+        once. Keep it somewhere safe, away from this computer.
       </Heading>
       <div className="flex flex-col gap-3">
         <div
@@ -446,62 +434,24 @@ export function RecoveryKeyScreen({
 }
 
 /** Locked: the password, or the recovery key when it is forgotten. */
-export function UnlockScreen({
-  account,
-  onDone,
-}: {
-  account: AccountInfo | null;
-  onDone: (s: AuthStatus) => void;
-}) {
+export function UnlockScreen({ onDone }: { onDone: (s: AuthStatus) => void }) {
   const [mode, setMode] = useState<'password' | 'forgot'>('password');
-  if (mode === 'password') {
-    return <PasswordUnlock account={account} onDone={onDone} onForgot={() => setMode('forgot')} />;
-  }
-  // Email users: the account password is also the lock, so it is reset by email (plus the
-  // recovery key). Google users and data from before accounts: recovery key + new password.
-  return account?.provider === 'email' ? (
-    <ResetByEmail email={account.email} onDone={onDone} onBack={() => setMode('password')} />
+  return mode === 'password' ? (
+    <PasswordUnlock onDone={onDone} onForgot={() => setMode('forgot')} />
   ) : (
     <RecoveryUnlock onDone={onDone} onBack={() => setMode('password')} />
   );
 }
 
-function ResetByEmail({
-  email,
-  onDone,
-  onBack,
-}: {
-  email: string;
-  onDone: (s: AuthStatus) => void;
-  onBack: () => void;
-}) {
-  const { busy, error, run } = useAuthAction(onDone);
-  return (
-    <LockFrame back={{ label: 'Back', onClick: onBack }}>
-      <Heading title="Reset your password">
-        Radar emails a reset link to {email}. Open it on this computer, then choose a new password
-        and enter your recovery key: it re-encrypts your data here with the new password.
-      </Heading>
-      <ErrorLine message={error} />
-      <SubmitButton busy={busy} onClick={() => run(() => window.radar.auth.requestReset(email))}>
-        {busy ? 'Sending…' : 'Send reset link'}
-      </SubmitButton>
-    </LockFrame>
-  );
-}
-
 function PasswordUnlock({
-  account,
   onDone,
   onForgot,
 }: {
-  account: AccountInfo | null;
   onDone: (s: AuthStatus) => void;
   onForgot: () => void;
 }) {
   const [password, setPassword] = useState('');
   const { busy, error, run } = useAuthAction(onDone);
-  const google = account?.provider === 'google';
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -511,19 +461,16 @@ function PasswordUnlock({
   return (
     <LockFrame
       footer={{
-        question: google ? 'Forgot your Radar password?' : 'Forgot your password?',
-        action: account?.provider === 'email' ? 'Reset it' : 'Use recovery key',
+        question: 'Forgot your password?',
+        action: 'Use recovery key',
         onClick: onForgot,
       }}
     >
       <Heading title="Welcome back">
-        {account ? `Signed in as ${account.email}. ` : 'Radar is locked. '}
-        {google
-          ? 'Enter the Radar password you chose for this computer (not your Google password).'
-          : 'Enter your password to open your data.'}
+        Enter your password to open your data. It never leaves this computer.
       </Heading>
       <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
-        <Field label={google ? 'Radar password' : 'Password'} error={error}>
+        <Field label="Password" error={error}>
           {(id) => (
             <PasswordInput
               id={id}

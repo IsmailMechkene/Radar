@@ -19,6 +19,29 @@ export function groupSources(items: readonly SourceItem[]) {
   })).filter((g) => g.items.length > 0);
 }
 
+/** Problems first, then the sources that list the most for you, then by name. */
+const HEALTH_ORDER: Record<SourceHealth, number> = {
+  broken: 0,
+  warning: 1,
+  healthy: 2,
+  new: 2,
+  paused: 3,
+  unavailable: 4,
+};
+
+/** Sources whose name, kind or address contains `query`, problems first. */
+export function findSources(items: readonly SourceItem[], query: string): SourceItem[] {
+  const q = query.trim().toLowerCase();
+  return items
+    .filter((s) => !q || `${s.name} ${sourceDetail(s)} ${s.url ?? ''}`.toLowerCase().includes(q))
+    .sort(
+      (a, b) =>
+        HEALTH_ORDER[a.health] - HEALTH_ORDER[b.health] ||
+        (b.found ?? 0) - (a.found ?? 0) ||
+        a.name.localeCompare(b.name),
+    );
+}
+
 export const HEALTH_LABEL: Record<SourceHealth, string> = {
   healthy: 'Healthy',
   warning: 'Returned nothing last time',
@@ -48,6 +71,8 @@ export function sourceDetail(s: SourceItem): string {
   if (s.kind === 'lever') return `Lever job board · ${String(s.config['site'] ?? '')}`;
   if (s.kind === 'recruitee') return `Recruitee careers site · ${String(s.config['board'] ?? '')}`;
   if (s.kind === 'arbeitnow') return 'Arbeitnow job board API';
+  if (s.kind === 'internradar') return 'Student tech roles across Europe · internradar.eu';
+  if (s.kind === 'himalayas') return 'Remote roles open to your country · himalayas.app';
   if (s.kind === 'page') {
     const where = s.url ? host(s.url) : 'no page yet';
     return s.program ? `Program page · ${where}` : where;
@@ -73,7 +98,9 @@ export interface ErrorLine {
 
 export function errorLine(s: SourceItem): ErrorLine {
   if (s.last_error) return { text: s.last_error, tone: 'red' };
-  if (s.health === 'unavailable') return { text: 'Waiting for an adapter', tone: 'muted' };
+  if (s.health === 'unavailable') {
+    return { text: s.note ? 'Waiting for an adapter' : 'Board taken down', tone: 'muted' };
+  }
   if (s.consecutive_empty > 0) {
     const runs = s.consecutive_empty;
     return {
