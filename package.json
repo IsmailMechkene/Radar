@@ -19,7 +19,7 @@
     "scan": "tsx src/cli.ts scan",
     "rescore": "tsx src/cli.ts rescore",
     "remind:dry": "tsx src/cli.ts remind --dry",
-    "dist": "npm run build && electron-builder --win"
+    "dist": "npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
     "better-sqlite3-multiple-ciphers": "^13.0.3",

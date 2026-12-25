@@ -21,7 +21,13 @@ files:
   - '!**/*.map'
   # SQLite ships its C sources; only the ready-made binary in prebuilds/ is used.
   - '!node_modules/better-sqlite3-multiple-ciphers/{build,deps,src,binding.gyp}'
+  - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{darwin,linux,linuxmusl}-*.node'
+  - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-arm64.node'
   - '!node_modules/zod/src'
+  - '!node_modules/node-addon-api'
+# Keep every pattern in the list above. A second `files` list under `win` that only excludes
+# things means "everything but these" and packs the whole project folder.
+afterPack: ./scripts/check-package.mjs
 npmRebuild: false # the SQLite package brings Node-API binaries that fit any Electron
 electronLanguages: [en-US]
 
@@ -39,9 +45,6 @@ win:
     - target: nsis
       arch: [x64]
   icon: resources/icon.ico
-  files:
-    - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{darwin,linux,linuxmusl}-*.node'
-    - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-arm64.node'
 
 nsis:
   oneClick: true
