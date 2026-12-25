@@ -15,7 +15,7 @@
 // text is not French or another European language, the date is flagged low instead of guessed.
 // A deadline means the end of that day (23:59:59.999) in the user's time zone; an opening date
 // means its start (00:00). Month-only deadlines ("deadline: March 2027") are low confidence.
-import { daysInMonth, endOfLocalDay, localDaysBetween, startOfLocalDay, zonedParts } from '../time';
+import { daysInMonth, endOfLocalDay, startOfLocalDay, zonedParts } from '../time';
 
 export type DateKind = 'deadline' | 'opens' | 'rolling';
 export type Confidence = 'high' | 'medium' | 'low';
@@ -538,9 +538,4 @@ export function readDate(
   if (hit.ambiguousOrder && !dayFirstSure) confidence = 'low';
   const pad = (n: number) => String(n).padStart(2, '0');
   return { date: `${r.year}-${pad(r.month)}-${pad(r.day!)}`, confidence };
-}
-
-/** Days from `now` to a parsed date on the user's calendar (negative when passed). */
-export function daysUntil(dateIso: string, now: Date, timeZone: string): number {
-  return localDaysBetween(now, new Date(dateIso), timeZone);
 }

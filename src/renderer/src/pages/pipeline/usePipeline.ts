@@ -134,5 +134,3 @@ export function usePipeline() {
 
   return { items, error, reload, update, setStatus, create, remove };
 }
-
-export type PipelineApi = ReturnType<typeof usePipeline>;

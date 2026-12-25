@@ -1,20 +1,9 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { ManualDeadlineInput } from '../../../../shared/ipc';
 import { Button } from '../../../components/Button';
 import { Drawer, DrawerClose } from '../../../components/Drawer';
+import { Field } from '../../../components/Field';
 import { TextArea, TextInput } from '../../../components/Input';
-
-function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-footnote font-semibold text-fg-2">
-        {label}
-      </label>
-      {children(id)}
-    </div>
-  );
-}
 
 /** Add a deadline by hand (an email from a school office, a form, ...). Reminded like a starred one. */
 export function AddDeadlineDrawer({

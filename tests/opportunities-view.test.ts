@@ -5,7 +5,6 @@ import {
   formatLongDate,
   formatShortDate,
   formatVisit,
-  longAge,
   shortAge,
 } from '../src/renderer/src/lib/dates';
 import {
@@ -76,8 +75,6 @@ describe('dates in the user time zone', () => {
     expect(shortAge('2026-10-16T02:00:00.000Z', NOW)).toBe('6h');
     expect(shortAge('2026-10-14T08:00:00.000Z', NOW)).toBe('2d');
     expect(shortAge('2026-10-02T08:00:00.000Z', NOW)).toBe('2w');
-    expect(longAge('2026-10-15T08:00:00.000Z', NOW)).toBe('1 day ago');
-    expect(longAge('2026-10-16T01:00:00.000Z', NOW)).toBe('today');
   });
 });
 

@@ -110,11 +110,6 @@
   --knob: #ffffff;
   --brand-from: #2d9bff;
   --brand-to: #0a6cdb;
-  /* Google's "G" mark on Continue with Google (its brand colors, required by Google). */
-  --google-blue: #4285f4;
-  --google-green: #34a853;
-  --google-yellow: #fbbc05;
-  --google-red: #ea4335;
   /* Login panel light: soft blurred blobs rising from the bottom edge. */
   --glow-orange: #ff8a00;
   --glow-red: #ff3b30;
@@ -295,8 +290,6 @@
   --duration-base: 200ms;
   --duration-lift: 220ms;
   --duration-switch: 250ms;
-  --duration-drawer: 300ms;
-  --duration-ring: 600ms;
 
   --animate-toast-in: toast-in 250ms ease-out both;
   --animate-pop-in: pop-in 180ms var(--ease-pop) both;

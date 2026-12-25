@@ -123,8 +123,6 @@ export function createLifecycle<W extends WindowLike>(deps: LifecycleDeps<W>) {
   };
 }
 
-export type Lifecycle = ReturnType<typeof createLifecycle>;
-
 export interface LoginItemApp {
   isPackaged: boolean;
   setLoginItemSettings(settings: { openAtLogin: boolean }): void;

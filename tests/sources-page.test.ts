@@ -10,7 +10,6 @@ import { syncSeedPrograms, parseSeedPrograms } from '../src/core/programs/seeds'
 import { scannableSources } from '../src/core/runner';
 import {
   addSource,
-  ashbyBoardFrom,
   deleteSource,
   listSourceItems,
   setSourcePaused,
@@ -86,9 +85,9 @@ describe('sources page data', () => {
   });
 
   it('adds an Ashby board from its link, or a page to watch; validates both', () => {
-    expect(ashbyBoardFrom('https://jobs.ashbyhq.com/Photoroom/abc?x=1')).toBe('Photoroom');
-    expect(ashbyBoardFrom('examplelabs')).toBe('examplelabs');
-    expect(ashbyBoardFrom('https://example.com/careers')).toBeNull();
+    expect(boardFrom('ashby', 'https://jobs.ashbyhq.com/Photoroom/abc?x=1')).toBe('Photoroom');
+    expect(boardFrom('ashby', 'examplelabs')).toBe('examplelabs');
+    expect(boardFrom('ashby', 'https://example.com/careers')).toBeNull();
     const board = addSource(
       t.db,
       { type: 'ashby', board: 'https://jobs.ashbyhq.com/examplelabs', org: 'Example Labs' },

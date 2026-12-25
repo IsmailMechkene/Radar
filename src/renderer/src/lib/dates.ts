@@ -95,19 +95,6 @@ export function shortAge(iso: string, now: Date): string {
   return `${Math.floor(days / 30)}mo`;
 }
 
-/** Sentence form: "today", "1 day ago", "2 weeks ago". */
-export function longAge(iso: string, now: Date): string {
-  const days = Math.floor(Math.max(0, now.getTime() - new Date(iso).getTime()) / DAY_MS);
-  if (days === 0) return 'today';
-  if (days < 7) return days === 1 ? '1 day ago' : `${days} days ago`;
-  if (days < 30) {
-    const w = Math.floor(days / 7);
-    return w === 1 ? '1 week ago' : `${w} weeks ago`;
-  }
-  const m = Math.floor(days / 30);
-  return m === 1 ? '1 month ago' : `${m} months ago`;
-}
-
 /** "just now", "14 min ago", "3 h ago", "1 day ago", "5 days ago". */
 export function ago(iso: string, now: Date): string {
   const ms = Math.max(0, now.getTime() - new Date(iso).getTime());

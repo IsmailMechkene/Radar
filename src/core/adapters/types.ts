@@ -2,10 +2,10 @@
 // throws; it is skipped and reported in `errors` so the runner can log it (SPEC section 12).
 import { z } from 'zod';
 import type { HttpClient } from '../http/client';
+import { languageSchema, remoteTypeSchema } from '../db/schemas';
 import type { SearchMode } from '../scope';
 import type { SourceKeys } from '../settings/schema';
 
-export const remoteTypeSchema = z.enum(['remote', 'hybrid', 'onsite', 'unknown']);
 export type RemoteType = z.output<typeof remoteTypeSchema>;
 
 /** Wider than the DB enum: adapters may not know; the runner decides what to store. */
@@ -18,9 +18,6 @@ export const opportunityTypeGuessSchema = z.enum([
   'unknown',
 ]);
 export type OpportunityTypeGuess = z.output<typeof opportunityTypeGuessSchema>;
-
-export const languageSchema = z.enum(['en', 'fr', 'other', 'unknown']);
-export type Language = z.output<typeof languageSchema>;
 
 const httpUrl = z.url().refine((u) => /^https?:/i.test(u), 'must be an http(s) URL');
 

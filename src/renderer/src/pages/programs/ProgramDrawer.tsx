@@ -1,9 +1,10 @@
 import { Trash2 } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { ProgramItem, ProgramNew, ProgramPatch, ProgramStatus } from '../../../../shared/ipc';
 import { Button } from '../../../components/Button';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { Drawer, DrawerClose } from '../../../components/Drawer';
+import { Field } from '../../../components/Field';
 import { TextArea, TextInput } from '../../../components/Input';
 import { Select } from '../../../components/Select';
 import {
@@ -16,27 +17,6 @@ import {
   type DatesStatus,
   type ProgramDraft,
 } from '../../lib/programs';
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: (id: string) => ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-footnote font-semibold text-fg-2">
-        {label}
-      </label>
-      {children(id)}
-      {hint && <div className="text-caption text-fg-3">{hint}</div>}
-    </div>
-  );
-}
 
 const STATUS_OPTIONS = (Object.keys(PROGRAM_STATUS_LABEL) as ProgramStatus[]).map((s) => ({
   value: s,

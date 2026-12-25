@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../src/core/db/migrate';
 import { setStarred, upsertOpportunity } from '../src/core/db/opportunities';
-import { addOpportunitiesToPipeline } from '../src/core/db/pipeline';
+import { addOpportunitiesToPipeline, updatePipelineRow } from '../src/core/db/pipeline';
 import { insertSource } from '../src/core/db/sources';
 import { localMorning } from '../src/core/reminders/plan';
 import { isQuietTime, quietEndsAt } from '../src/core/reminders/quiet';
 import {
   describeReminder,
   fireDue,
-  markPipelineSent,
   markReminderDone,
   snoozeReminder,
   syncReminders,
@@ -177,7 +176,7 @@ describe('reminders', () => {
     t.db.prepare("UPDATE opportunities SET deadline_at = NULL, deadline_status = 'unknown'").run();
     expect(syncReminders(t.db, new Date('2026-10-19T08:00:00Z'), TUNIS).inserted).toBe(0);
 
-    markPipelineSent(t.db, row!, new Date('2026-10-19T10:30:00Z'), TUNIS);
+    updatePipelineRow(t.db, row!, { status: 'sent' }, TUNIS, new Date('2026-10-19T10:30:00Z'));
     const p = t.db.prepare('SELECT status, followup1_at, followup2_at FROM pipeline').get() as {
       status: string;
       followup1_at: string;
@@ -208,7 +207,7 @@ describe('reminders', () => {
   it('a follow-up does not fire once the row has moved on', () => {
     const [row] = addOpportunitiesToPipeline(t.db, [oppId], new Date('2026-10-16T08:00:00Z')).added;
     t.db.prepare("UPDATE opportunities SET deadline_at = NULL, deadline_status = 'unknown'").run();
-    markPipelineSent(t.db, row!, new Date('2026-10-19T10:30:00Z'), TUNIS);
+    updatePipelineRow(t.db, row!, { status: 'sent' }, TUNIS, new Date('2026-10-19T10:30:00Z'));
     tick('2026-10-20T08:00:00Z');
     t.db.prepare("UPDATE pipeline SET status = 'interview'").run();
     expect(runHourly('2026-10-20T09:00:00Z', '2026-11-03T00:00:00Z')).toEqual([]);

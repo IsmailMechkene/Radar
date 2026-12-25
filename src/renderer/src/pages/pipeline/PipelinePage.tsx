@@ -5,6 +5,7 @@ import { Banner } from '../../../components/Banner';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { useToast } from '../../../components/Toast';
+import { useWide } from '../../../components/lib/useWide';
 import { followupsDue, pipelineSubtitle } from '../../lib/pipeline';
 import { cleanIpcError } from '../../lib/settings-helpers';
 import { useSettings } from '../../state/settings';
@@ -12,18 +13,6 @@ import { PageTitle } from '../PageTitle';
 import { PipelineDrawer } from './PipelineDrawer';
 import { PipelineSkeleton, PipelineTable, StatusStrip } from './PipelineTable';
 import { usePipeline } from './usePipeline';
-
-const WIDE_MIN = 1200;
-
-function useWide(): boolean {
-  const [wide, setWide] = useState(() => window.innerWidth >= WIDE_MIN);
-  useEffect(() => {
-    const on = () => setWide(window.innerWidth >= WIDE_MIN);
-    window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
-  }, []);
-  return wide;
-}
 
 /** Problems from the last import, listed until dismissed (nothing is dropped silently). */
 function ImportReport({ result, onClose }: { result: ImportResult; onClose: () => void }) {

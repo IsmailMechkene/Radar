@@ -1,10 +1,11 @@
 import { ArrowUpRight, Trash2 } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { PipelineItem, PipelineNew, PipelinePatch } from '../../../../shared/ipc';
 import { OrgAvatar } from '../../../components/Brand';
 import { Button } from '../../../components/Button';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { Drawer, DrawerClose } from '../../../components/Drawer';
+import { Field } from '../../../components/Field';
 import { TextArea, TextInput } from '../../../components/Input';
 import { Select } from '../../../components/Select';
 import { monogram, monogramHue } from '../../lib/opportunities';
@@ -19,27 +20,6 @@ import {
   type PipelineDraft,
 } from '../../lib/pipeline';
 import { FollowupChips } from './PipelineTable';
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: (id: string) => ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-footnote font-semibold text-fg-2">
-        {label}
-      </label>
-      {children(id)}
-      {hint && <div className="text-caption text-fg-3">{hint}</div>}
-    </div>
-  );
-}
 
 const STATUS_OPTIONS = PIPELINE_STATUSES.map((s) => ({ value: s, label: STATUS_META[s].label }));
 

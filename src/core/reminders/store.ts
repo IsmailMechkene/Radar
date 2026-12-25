@@ -10,7 +10,6 @@ import type { Settings } from '../settings/schema';
 import { localDaysBetween } from '../time';
 import {
   canonicalReminders,
-  followupDates,
   isDeadlineKind,
   reminderFamily,
   reminderKey,
@@ -341,22 +340,4 @@ export function markReminderDone(db: Database.Database, id: number, now: Date): 
     .prepare('UPDATE reminders SET done_at = ? WHERE id = ? AND done_at IS NULL')
     .run(now.toISOString(), id).changes;
   if (changed === 0) throw new Error(`No open reminder with id ${id}`);
-}
-
-/** Marks a pipeline row Sent and schedules its follow-ups (+7 and +14 days, 09:00 local). */
-export function markPipelineSent(
-  db: Database.Database,
-  id: number,
-  sentAt: Date,
-  timeZone: string,
-): void {
-  const iso = sentAt.toISOString();
-  const [f1, f2] = followupDates(iso, timeZone);
-  const changed = db
-    .prepare(
-      `UPDATE pipeline SET status = 'sent', sent_at = ?, followup1_at = ?, followup2_at = ?,
-         updated_at = ? WHERE id = ?`,
-    )
-    .run(iso, f1, f2, iso, id).changes;
-  if (changed === 0) throw new Error(`No pipeline row with id ${id}`);
 }

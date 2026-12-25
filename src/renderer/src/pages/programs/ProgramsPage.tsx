@@ -4,6 +4,7 @@ import { Banner } from '../../../components/Banner';
 import { Button } from '../../../components/Button';
 import { Skeleton } from '../../../components/Skeleton';
 import { useToast } from '../../../components/Toast';
+import { useWide } from '../../../components/lib/useWide';
 import { programsSubtitle } from '../../lib/programs';
 import { cleanIpcError } from '../../lib/settings-helpers';
 import { useSettings } from '../../state/settings';
@@ -11,18 +12,6 @@ import { PageTitle } from '../PageTitle';
 import { ProgramCard } from './ProgramCard';
 import { ProgramDrawer } from './ProgramDrawer';
 import { usePrograms } from './usePrograms';
-
-const WIDE_MIN = 1200;
-
-function useWide(): boolean {
-  const [wide, setWide] = useState(() => window.innerWidth >= WIDE_MIN);
-  useEffect(() => {
-    const on = () => setWide(window.innerWidth >= WIDE_MIN);
-    window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
-  }, []);
-  return wide;
-}
 
 export function ProgramsPage() {
   const { settings } = useSettings();

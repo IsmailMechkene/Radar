@@ -1,26 +1,15 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import type { TemplateInput, TemplateRow } from '../../../../shared/ipc';
 import { Button } from '../../../components/Button';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { Drawer, DrawerClose } from '../../../components/Drawer';
+import { Field } from '../../../components/Field';
 import { Icon } from '../../../components/Icon';
 import { TextArea, TextInput } from '../../../components/Input';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { Select } from '../../../components/Select';
 import { COMMON_FIELDS } from '../../lib/outreach';
-
-function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
-  const id = useId();
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-footnote font-semibold text-fg-2">
-        {label}
-      </label>
-      {children(id)}
-    </div>
-  );
-}
 
 const EMPTY: TemplateInput = { name: '', kind: 'cold', subject: '', body: '' };
 const NEW = 'new';

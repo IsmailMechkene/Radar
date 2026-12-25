@@ -105,16 +105,3 @@ export function OptionMenu<T extends string>({
     </div>
   );
 }
-
-/** Plain text action row for a menu footer, e.g. "Clear". */
-export function MenuAction({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="focus-ring flex h-7 w-full items-center rounded-xs px-2.5 text-body text-accent-text hover:bg-fill"
-    >
-      {children}
-    </button>
-  );
-}

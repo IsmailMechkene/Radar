@@ -212,10 +212,6 @@ const RE = {
   fulltime: wordRegExp(TYPE_KEYWORDS.fulltime),
 };
 
-export function matchesKeywords(text: string, kind: keyof typeof TYPE_KEYWORDS): boolean {
-  return RE[kind].test(text);
-}
-
 // English "stage" as in company maturity is not an internship ("early-stage startup").
 const COMPANY_STAGE_RE = /\b(?:early|seed|late|growth|pre-seed|series\s+[a-e])[\s-]+stages?\b/giu;
 

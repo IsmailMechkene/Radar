@@ -421,11 +421,7 @@ function syncPrograms(database: Database.Database): void {
 }
 
 /** Reads posting deadlines from their text (confirmed, rolling or unknown). */
-function refreshDeadlines(
-  database: Database.Database,
-  why: string,
-  scope: PassScope = 'all',
-): Promise<void> {
+function refreshDeadlines(why: string, scope: PassScope = 'all'): Promise<void> {
   return queued(async () => {
     const p = passes;
     if (!p) return;
@@ -624,7 +620,7 @@ function settingChanged(database: Database.Database, key: string): void {
   if (key === 'timezone') {
     // Local calendar days moved: expected program dates and parsed deadlines follow.
     syncPrograms(database);
-    void refreshDeadlines(database, 'setting timezone');
+    void refreshDeadlines('setting timezone');
     void rescoreQuietly(database, 'setting timezone');
   } else if ((SCOPE_SETTING_KEYS as readonly string[]).includes(key)) {
     void searchChanged(database, `setting ${key}`);
@@ -672,7 +668,7 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
     if (filled) console.log(`[radar] countries and groups filled for ${filled} postings`);
     // Queued, not awaited: the window opens while stored rows are refreshed.
     void cleanUp(database, 'startup');
-    void refreshDeadlines(database, 'startup');
+    void refreshDeadlines('startup');
     void rescoreQuietly(database, 'startup');
     const http = createHttpClient();
     const copilot = createCopilotService({
@@ -697,11 +693,11 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
       afterScan: async () => {
         // Pipeline rows whose posting had been removed link to it again when it is back.
         relinkPipeline(database);
-        await refreshDeadlines(database, 'after scan', 'changed');
+        await refreshDeadlines('after scan', 'changed');
         await rescoreQuietly(database, 'after scan', 'changed');
       },
       duringScan: async () => {
-        await refreshDeadlines(database, 'during scan', 'changed');
+        await refreshDeadlines('during scan', 'changed');
         await rescoreQuietly(database, 'during scan', 'changed');
         broadcast(IPC_EVENTS.dataChanged, null);
       },

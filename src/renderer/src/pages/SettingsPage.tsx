@@ -57,7 +57,6 @@ function CommitInput({
   label,
   className,
   placeholder,
-  clearOnCommit,
   secret,
 }: {
   value: string;
@@ -66,7 +65,6 @@ function CommitInput({
   label: string;
   className?: string;
   placeholder?: string;
-  clearOnCommit?: boolean;
   /** Shown as dots (an API key). */
   secret?: boolean;
 }) {
@@ -76,7 +74,7 @@ function CommitInput({
   const invalid = validate ? shown !== '' && !validate(shown) : false;
 
   async function commit() {
-    if (draft === null || draft === value || (clearOnCommit && !draft.trim()) || invalid) {
+    if (draft === null || draft === value || invalid) {
       if (!invalid) setDraft(null);
       return;
     }

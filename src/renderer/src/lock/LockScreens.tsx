@@ -136,15 +136,13 @@ export function Heading({
   );
 }
 
-/** A labelled field; `aside` sits at the end of the label row, `error` under the field. */
+/** A labelled field, with `error` under it. */
 export function Field({
   label,
-  aside,
   error,
   children,
 }: {
   label: string;
-  aside?: ReactNode;
   error?: string | null;
   children: (id: string) => ReactNode;
 }) {
@@ -155,7 +153,6 @@ export function Field({
         <label htmlFor={id} className="text-footnote font-semibold text-fg-2">
           {label}
         </label>
-        {aside && <span className="ml-auto">{aside}</span>}
       </div>
       {children(id)}
       <ErrorLine message={error ?? null} />

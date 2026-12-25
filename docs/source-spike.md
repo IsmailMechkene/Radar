@@ -3,7 +3,8 @@
 Live check of candidate sources for Radar (SPEC section 5). Every claim below comes from a response
 or page fetched on 2026-10-16 with `scripts/source-spike.mjs` (User-Agent
 `Radar/0.1 (personal internship search app; local-first; …)`, sequential, at least 1.1 s between
-requests, a few requests per source). Trimmed raw samples are in `fixtures/<source>/`.
+requests, a few requests per source). Trimmed raw samples of the sources Radar reads are in
+`fixtures/<source>/`.
 
 Field key: **T** title, **C** company, **L** location, **R** remote flag, **D** description,
 **P** posted date, **DL** deadline, **U** URL, **V** visa info.

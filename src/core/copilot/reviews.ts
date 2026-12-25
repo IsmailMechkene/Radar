@@ -108,11 +108,6 @@ export function reviewOf(db: Database.Database, opportunityKey: string): Review 
   }
 }
 
-export function removeReview(db: Database.Database, opportunityKey: string): number {
-  return db.prepare('DELETE FROM copilot_reviews WHERE opportunity_key = ?').run(opportunityKey)
-    .changes;
-}
-
 /** Open, not dismissed, not dev sample data. */
 const OPEN = `o.dismissed_at IS NULL AND o.closed_at IS NULL AND s.kind <> 'sample'`;
 /** Postings the rules passed: these are reviewed. */

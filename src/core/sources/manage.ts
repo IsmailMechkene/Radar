@@ -111,11 +111,6 @@ export function setSourcePaused(db: Database.Database, id: number, paused: boole
 
 // ---------- adding ----------
 
-/** "https://jobs.ashbyhq.com/mistral.ai/…" or "mistral.ai" -> "mistral.ai". */
-export function ashbyBoardFrom(input: string): string | null {
-  return boardFrom('ashby', input);
-}
-
 const webUrl = z
   .string()
   .trim()

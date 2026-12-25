@@ -26,10 +26,3 @@ export function getSource(db: Database.Database, id: number): SourceRow | undefi
   const row = db.prepare('SELECT * FROM sources WHERE id = ?').get(id);
   return row === undefined ? undefined : sourceRowSchema.parse(row);
 }
-
-export function listSources(db: Database.Database): SourceRow[] {
-  return db
-    .prepare('SELECT * FROM sources ORDER BY id')
-    .all()
-    .map((row) => sourceRowSchema.parse(row));
-}
