@@ -17,7 +17,7 @@ export function lockView(status: AuthStatus | null): LockView {
 export const LOGIN_TIPS: readonly string[] = [
   'Radar reads deadlines in English and French, like “31 mars 2027”, and keeps the sentence it found them in.',
   'Dates copied from last year’s cycle show a dashed “Expected” badge until the live page confirms them.',
-  'Every point in a score traces back to one rule you can change in Settings, under Advanced.',
+  'Every point in a score traces back to one rule you can change on the Rules page.',
   'Press J and K to move through results, S to star one and X to dismiss it.',
   'Marking a Pipeline entry as Sent plans follow-ups 7 and 14 days later.',
   'Everything stays on this computer: no account, no server, no tracking.',

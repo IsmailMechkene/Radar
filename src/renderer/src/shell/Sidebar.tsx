@@ -57,7 +57,7 @@ export function Sidebar({ route, onNavigate, platform, counts }: SidebarProps) {
       label={n.label}
       icon={n.icon}
       badge={badges[n.route]}
-      active={n.route === route || (n.route === 'settings' && route === 'rules')}
+      active={n.route === route}
       onNavigate={() => onNavigate(n.route)}
       onKeyDown={onKeyDown}
     />

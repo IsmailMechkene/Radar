@@ -1,6 +1,5 @@
 import {
   ChevronDown,
-  ChevronLeft,
   ChevronUp,
   RefreshCw,
   RotateCcw,
@@ -328,7 +327,10 @@ const SECTIONS = [
 
 const fitPart = (id: keyof typeof FIT_MAX) => FIT_PARTS.find((p) => p.id === id)!;
 
-export function RulesPage({ onBack }: { onBack: () => void }) {
+/** Edits not saved yet, kept while another page is open. */
+let unsaved: Rules | null = null;
+
+export function RulesPage() {
   const { settings, update } = useSettings();
   const toast = useToast();
   const [state, setState] = useState<RulesState | null>(null);
@@ -347,7 +349,7 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
       Promise.all([window.radar.rules.get(), window.radar.rules.preview()]).then(
         ([s, p]) => {
           setState(s);
-          setDraft(s.rules);
+          setDraft(unsaved ?? s.rules);
           setPreview(p);
           setError(null);
         },
@@ -364,6 +366,9 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
   }, [load]);
 
   const dirty = state && draft ? !sameRules(state.rules, draft) : false;
+  useEffect(() => {
+    if (state && draft) unsaved = dirty ? draft : null;
+  }, [state, draft, dirty]);
   const rows = useMemo(() => {
     if (!draft || !settings) return [];
     try {
@@ -378,6 +383,7 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
     setBusy(true);
     try {
       const r = (await call()) as { scored: number; byVerdict: Record<string, number> } | null;
+      unsaved = null;
       await load();
       notifyDataChanged();
       toast({ message: `${what}. ${rescoreSummary(r)}` });
@@ -392,7 +398,7 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
   if (error) {
     return (
       <div>
-        <PageTitle title="Advanced rules" />
+        <PageTitle title="Rules" />
         <div className="mt-5">
           <Banner
             title="The rules could not be loaded."
@@ -410,7 +416,7 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
   if (!state || !draft) {
     return (
       <div>
-        <PageTitle title="Advanced rules" />
+        <PageTitle title="Rules" />
         <div className="mt-5 grid grid-cols-[minmax(0,1fr)_380px] gap-5">
           <Skeleton className="h-96" />
           <Skeleton className="h-96" />
@@ -445,18 +451,9 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
     <div>
       <div className="mb-5 flex items-end justify-between gap-4">
         <div>
-          <Button
-            size="sm"
-            variant="plain"
-            icon={ChevronLeft}
-            className="-ml-2 mb-1"
-            onClick={onBack}
-          >
-            Settings
-          </Button>
           <PageTitle
-            title="Advanced rules"
-            subtitle="The word lists behind every score. Your search itself is set in Settings."
+            title="Rules"
+            subtitle="What makes a posting Strong, Possible or Hidden. Your search itself is set in Settings."
           />
         </div>
         <div className="flex gap-2">

@@ -304,11 +304,11 @@ Opt-in AI reviews (`src/renderer/src/pages/copilot/`, rules in `lib/copilot.ts`)
 
 `src/renderer/src/lock/SearchScreens.tsx`, in the login window (see "Lock screens") after the password and the recovery key, once: the app window opens when the questions are answered, and they never come back. Three steps in a wider form column (`--lock-form-width-wide` 460 px), each fitting without scrolling at the default size, with **Back** above the title from the second one: "What are you looking for?" (three full-width choice cards: 40 px `accent-soft` tile, label, description, chevron); "What and where?" (fields and regions as `ChoiceChip`s, home country `Select`); "How and when?" (experience and workplace `SegmentedControl`s, when you are free as month `Select`s) with **Start searching**. The rows are `SearchFields.tsx`, shared with Settings > Search, which shows all of them and saves each change.
 
-### Advanced rules (Settings > Advanced)
+### Rules
 
-`src/renderer/src/pages/RulesPage.tsx`, rules in `lib/rules.ts`. Not in the sidebar: the search itself is set by the questions above; this page holds the word lists behind it.
+`src/renderer/src/pages/RulesPage.tsx`, rules in `lib/rules.ts`. In the sidebar between Sources and Settings. The search itself is set by the questions above; this page holds the word lists behind it. Unsaved edits stay while another page is open.
 
-1. **Header:** back link to Settings, `PageTitle` ("Advanced rules"); with no edits **Re-score everything** (primary) and, when your version is in use, **Reset to defaults** (asks first); with edits **Discard changes** and **Save and re-score**.
+1. **Header:** `PageTitle` ("Rules"); with no edits **Re-score everything** (primary) and, when your version is in use, **Reset to defaults** (asks first); with edits **Discard changes** and **Save and re-score**.
 2. **Section index**, then a **left column** of cards made of rows (label and description, a control, then the list size "23 keywords" that opens its chips and an Add field in place; one list open at a time; a small accent dot marks a row that differs from the saved rules): **Strictness** (Hidden / Possible / Strong bar and Relaxed / Normal / Strict), **Out**, **Where you can work** (one row per country: Easy / Visa needed / Hard), **Score** (role groups, your own roles, skills, watchlist, visa help, pay), **Checks**.
 3. **Live preview** (380 px, sticky): your own postings scored with the edited rules by the same engine, with the change against the saved ones and why.
 

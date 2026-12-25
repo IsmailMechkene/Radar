@@ -1,5 +1,5 @@
-// Where Strong and Possible start on the score (SPEC section 6), chosen by one switch in the
-// advanced rules. The label is always the band the score falls in.
+// Where Strong and Possible start on the score (SPEC section 6), chosen by one switch on the
+// rules page. The label is always the band the score falls in.
 import type { Strictness } from './schema';
 
 export const STRICTNESS: Record<Strictness, { apply: number; maybe: number }> = {

@@ -10,7 +10,6 @@ import {
   Power,
   RefreshCw,
   Search,
-  SlidersHorizontal,
   Sparkles,
   SunMoon,
   Terminal,
@@ -318,13 +317,7 @@ const THEMES = [
   { value: 'dark', label: 'Dark' },
 ] as const;
 
-export function SettingsPage({
-  isPackaged,
-  onOpenRules,
-}: {
-  isPackaged: boolean;
-  onOpenRules: () => void;
-}) {
+export function SettingsPage({ isPackaged }: { isPackaged: boolean }) {
   const { settings, loadError, update } = useSettings();
   const toast = useToast();
   const now = useMemo(() => new Date(), []);
@@ -498,19 +491,6 @@ export function SettingsPage({
       </GroupedSection>
 
       <DataSection timeZone={settings.timezone} />
-
-      <GroupedSection title="Advanced">
-        <GroupedRow
-          icon={SlidersHorizontal}
-          tile="gray"
-          title="Scoring rules"
-          description="The word lists behind every score. Most people never need them."
-        >
-          <Button size="sm" onClick={onOpenRules}>
-            Open
-          </Button>
-        </GroupedRow>
-      </GroupedSection>
     </div>
   );
 }

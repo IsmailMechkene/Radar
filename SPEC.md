@@ -111,7 +111,7 @@ Politeness: User-Agent identifies the app, 1 request/second per host, cache with
 
 ## 6. Rules engine (no LLM)
 
-All lists live in `seeds/rules.json` (version 3) and are editable in Settings > Advanced. The answers from the first launch are applied on top (`src/core/rules/personal.ts`): chosen fields are Top role groups and the others Some, availability becomes `when`, the home country sets where the user can work. Version 1 and 2 rules are converted on read. Two steps:
+All lists live in `seeds/rules.json` (version 3) and are editable on the Rules page. The answers from the first launch are applied on top (`src/core/rules/personal.ts`): chosen fields are Top role groups and the others Some, availability becomes `when`, the home country sets where the user can work. Version 1 and 2 rules are converted on read. Two steps:
 
 **1. Hard filters.** What is outside the search has no score at all (`score` null, verdict `skip`), one reason, and shows only under Hidden. The first group (`src/core/scope.ts`) runs before anything is stored, so those postings never reach the database:
 - not an internship while looking for internships only (and the reverse); a regular job above the user's level, by title ("Senior", "Staff", "III") or by years asked ("5+ years of experience").
@@ -170,7 +170,7 @@ Pages:
 5. **Programs**: the watchlist (IAESTE, UGRIP, KAUST VSRP, GSoC, Erasmus+, InstaDeep, etc.) with typical windows, last-cycle dates, next check date, change alerts.
 6. **Outreach**: email draft templates with merge fields; button opens the user's mail client via `mailto:` or copies to clipboard. Never sends automatically.
 7. **Sources**: add/enable/disable sources, health, last run, test-fetch button.
-8. **Advanced rules** (Settings > Advanced): edit keyword lists, the country table and strictness, with a "re-score everything" button and a live preview.
+8. **Rules**: edit keyword lists, the country table and strictness, with a "re-score everything" button and a live preview.
 9. **Settings**: search (the first-launch answers), profile, timezone, alert channels (test buttons), backup folder, autostart toggle, quiet hours.
 
 Design: dark/light, keyboard shortcuts (j/k, s to star, x to dismiss), fast search over title/org/description.

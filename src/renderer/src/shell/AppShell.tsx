@@ -41,17 +41,7 @@ const ComponentsPage = lazy(() =>
   import('../pages/ComponentsPage').then((m) => ({ default: m.ComponentsPage })),
 );
 
-function Page({
-  route,
-  info,
-  query,
-  go,
-}: {
-  route: Route;
-  info: WindowInfo | null;
-  query: string;
-  go: (r: Route) => void;
-}) {
+function Page({ route, info, query }: { route: Route; info: WindowInfo | null; query: string }) {
   if (route === 'opportunities') {
     return <OpportunitiesPage query={query} isPackaged={info?.isPackaged ?? true} />;
   }
@@ -61,9 +51,9 @@ function Page({
   if (route === 'programs') return <ProgramsPage />;
   if (route === 'sources') return <SourcesPage />;
   if (route === 'outreach') return <OutreachPage />;
-  if (route === 'rules') return <RulesPage onBack={() => go('settings')} />;
+  if (route === 'rules') return <RulesPage />;
   if (route === 'settings') {
-    return <SettingsPage isPackaged={info?.isPackaged ?? true} onOpenRules={() => go('rules')} />;
+    return <SettingsPage isPackaged={info?.isPackaged ?? true} />;
   }
   if (route === 'components') {
     return (
@@ -231,7 +221,7 @@ export function AppShell({ info }: { info: WindowInfo | null }) {
             ref={contentRef}
             className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-8 pt-7 pb-12"
           >
-            <Page route={route} info={info} query={query} go={go} />
+            <Page route={route} info={info} query={query} />
           </main>
 
           <ToastViewport />
