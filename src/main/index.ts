@@ -75,8 +75,12 @@ else if (!app.isPackaged && process.env['RADAR_USER_DATA']) {
 
 // Windows groups taskbar buttons (and attributes notifications) by AppUserModelID. Without one,
 // an unpackaged Radar runs as electron.exe and the taskbar shows Electron's icon instead of the
-// window icon. An installer must register the same id (electron-builder `appId`).
-if (process.platform === 'win32') app.setAppUserModelId('app.radar.desktop');
+// window icon. The installer registers the same id (electron-builder `appId`). Development has its
+// own: Electron adds an "Electron" Start menu shortcut with the id it runs under, and Windows would
+// take the installed app's taskbar icon from that one.
+if (process.platform === 'win32') {
+  app.setAppUserModelId(app.isPackaged ? 'app.radar.desktop' : 'app.radar.desktop.dev');
+}
 
 const material = chooseWindowMaterial(process.platform, release());
 const windowInfo = (): WindowInfo => ({
