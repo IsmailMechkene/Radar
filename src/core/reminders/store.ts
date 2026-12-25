@@ -102,37 +102,39 @@ export interface SyncResult {
  * deadline moved, follow-up no longer needed). Fired and done rows are history and are kept.
  */
 export function syncReminders(db: Database.Database, now: Date, timeZone: string): SyncResult {
-  return db.transaction((): SyncResult => {
-    const canonical = canonicalReminders(loadPlanningState(db), timeZone);
-    const keep = new Set(canonical.map(reminderKey));
-    const known = new Set(
-      (
-        db.prepare('SELECT DISTINCT target_type, target_id, kind FROM reminders').all() as {
-          target_type: string;
-          target_id: number;
-          kind: string;
-        }[]
-      ).map((r) => `${r.target_type}:${r.target_id}:${reminderFamily(r.kind)}`),
-    );
-    const insert = db.prepare(
-      `INSERT OR IGNORE INTO reminders (target_type, target_id, due_at, kind)
+  return db
+    .transaction((): SyncResult => {
+      const canonical = canonicalReminders(loadPlanningState(db), timeZone);
+      const keep = new Set(canonical.map(reminderKey));
+      const known = new Set(
+        (
+          db.prepare('SELECT DISTINCT target_type, target_id, kind FROM reminders').all() as {
+            target_type: string;
+            target_id: number;
+            kind: string;
+          }[]
+        ).map((r) => `${r.target_type}:${r.target_id}:${reminderFamily(r.kind)}`),
+      );
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO reminders (target_type, target_id, due_at, kind)
        VALUES (@target_type, @target_id, @due_at, @kind)`,
-    );
-    let inserted = 0;
-    for (const r of remindersToInsert(canonical, now, known)) inserted += insert.run(r).changes;
+      );
+      let inserted = 0;
+      for (const r of remindersToInsert(canonical, now, known)) inserted += insert.run(r).changes;
 
-    const open = db
-      .prepare('SELECT * FROM reminders WHERE fired_at IS NULL AND done_at IS NULL')
-      .all()
-      .map((r) => reminderRowSchema.parse(r));
-    const del = db.prepare('DELETE FROM reminders WHERE id = ?');
-    let removed = 0;
-    for (const r of open) {
-      if (!keep.has(reminderKey({ ...r, kind: r.kind as ReminderKind })))
-        removed += del.run(r.id).changes;
-    }
-    return { inserted, removed };
-  })();
+      const open = db
+        .prepare('SELECT * FROM reminders WHERE fired_at IS NULL AND done_at IS NULL')
+        .all()
+        .map((r) => reminderRowSchema.parse(r));
+      const del = db.prepare('DELETE FROM reminders WHERE id = ?');
+      let removed = 0;
+      for (const r of open) {
+        if (!keep.has(reminderKey({ ...r, kind: r.kind as ReminderKind })))
+          removed += del.run(r.id).changes;
+      }
+      return { inserted, removed };
+    })
+    .immediate();
 }
 
 // ---------- firing ----------
@@ -284,39 +286,41 @@ export function fireDue(db: Database.Database, now: Date, opts: FireOptions): Fi
   const iso = now.toISOString();
   const markFired = db.prepare('UPDATE reminders SET fired_at = ? WHERE id = ?');
   const markNotified = db.prepare('UPDATE alerts SET notified_at = ? WHERE id = ?');
-  return db.transaction((): FireResult => {
-    const notices: Notice[] = [];
-    for (const list of groups.values()) {
-      const top = list.reduce((a, b) => (a.due_at >= b.due_at ? a : b));
-      for (const r of list) markFired.run(iso, r.id);
-      const text = describeReminder(db, top, now, opts.timeZone);
-      if (!text) continue; // the target is gone; nothing to say
-      notices.push({
-        id: top.id,
-        source: 'reminder',
-        target_type: top.target_type,
-        target_id: top.target_id,
-        kind: top.kind,
-        ...text,
-        collapsed: list.length - 1,
-      });
-    }
-    for (const a of alerts) {
-      markNotified.run(iso, a.id);
-      const body = a.body.split('\n').slice(0, 3).join('\n');
-      notices.push({
-        id: a.id,
-        source: 'alert',
-        target_type: null,
-        target_id: null,
-        kind: 'page_changed',
-        title: a.title,
-        body,
-        collapsed: 0,
-      });
-    }
-    return { notices, deferred: 0 };
-  })();
+  return db
+    .transaction((): FireResult => {
+      const notices: Notice[] = [];
+      for (const list of groups.values()) {
+        const top = list.reduce((a, b) => (a.due_at >= b.due_at ? a : b));
+        for (const r of list) markFired.run(iso, r.id);
+        const text = describeReminder(db, top, now, opts.timeZone);
+        if (!text) continue; // the target is gone; nothing to say
+        notices.push({
+          id: top.id,
+          source: 'reminder',
+          target_type: top.target_type,
+          target_id: top.target_id,
+          kind: top.kind,
+          ...text,
+          collapsed: list.length - 1,
+        });
+      }
+      for (const a of alerts) {
+        markNotified.run(iso, a.id);
+        const body = a.body.split('\n').slice(0, 3).join('\n');
+        notices.push({
+          id: a.id,
+          source: 'alert',
+          target_type: null,
+          target_id: null,
+          kind: 'page_changed',
+          title: a.title,
+          body,
+          collapsed: 0,
+        });
+      }
+      return { notices, deferred: 0 };
+    })
+    .immediate();
 }
 
 // ---------- user actions ----------

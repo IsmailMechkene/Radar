@@ -211,10 +211,12 @@ export function deleteSource(db: Database.Database, id: number): number {
     throw new Error(
       `${row.name} has found ${used} posting${used === 1 ? '' : 's'}; pause it instead to keep them`,
     );
-  return db.transaction(() => {
-    db.prepare('UPDATE programs SET source_id = NULL WHERE source_id = ?').run(id);
-    return db.prepare('DELETE FROM sources WHERE id = ?').run(id).changes;
-  })();
+  return db
+    .transaction(() => {
+      db.prepare('UPDATE programs SET source_id = NULL WHERE source_id = ?').run(id);
+      return db.prepare('DELETE FROM sources WHERE id = ?').run(id).changes;
+    })
+    .immediate();
 }
 
 // ---------- test fetch ----------

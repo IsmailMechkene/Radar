@@ -200,6 +200,6 @@ export function importPipelineCsv(
       }
       result.added += 1;
     });
-  })();
+  }).immediate();
   return result;
 }

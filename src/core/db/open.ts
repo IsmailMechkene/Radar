@@ -39,6 +39,8 @@ export function applyKey(db: Database.Database, key: Buffer): void {
  * always is; tests and in-memory copies may not be). No schema is applied here.
  */
 export function openDatabase(filePath: string, key?: Buffer): Database.Database {
+  // Transactions that read and then write must be run with .immediate(): the scoring thread writes
+  // on its own connection, and SQLite refuses the late write at once ("database is locked").
   const db = new Database(filePath);
   try {
     if (key) applyKey(db, key);

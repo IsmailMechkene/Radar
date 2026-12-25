@@ -159,7 +159,7 @@ export function ensureDefaultTemplates(db: Database.Database, now: Date): number
   db.transaction(() => {
     for (const t of DEFAULT_TEMPLATES)
       insert.run(t.name, t.kind, t.subject, t.body, now.toISOString(), now.toISOString());
-  })();
+  }).immediate();
   return DEFAULT_TEMPLATES.length;
 }
 

@@ -125,26 +125,28 @@ export function updatePipelineRow(
   now: Date,
 ): PipelineItem {
   const p = pipelinePatchSchema.parse(patch);
-  return db.transaction((): PipelineItem => {
-    const before = getRow(db, id);
-    const next = { ...before, ...p } as PipelineRow;
-    if (p.status === 'sent' && p.sent_at === undefined && before.sent_at === null) {
-      next.sent_at = now.toISOString();
-    }
-    if (next.sent_at !== before.sent_at) {
-      const [f1, f2] = next.sent_at ? followupDates(next.sent_at, timeZone) : [null, null];
-      next.followup1_at = f1;
-      next.followup2_at = f2;
-    }
-    db.prepare(
-      `UPDATE pipeline SET org = @org, role = @role, status = @status,
+  return db
+    .transaction((): PipelineItem => {
+      const before = getRow(db, id);
+      const next = { ...before, ...p } as PipelineRow;
+      if (p.status === 'sent' && p.sent_at === undefined && before.sent_at === null) {
+        next.sent_at = now.toISOString();
+      }
+      if (next.sent_at !== before.sent_at) {
+        const [f1, f2] = next.sent_at ? followupDates(next.sent_at, timeZone) : [null, null];
+        next.followup1_at = f1;
+        next.followup2_at = f2;
+      }
+      db.prepare(
+        `UPDATE pipeline SET org = @org, role = @role, status = @status,
          planned_send_date = @planned_send_date, sent_at = @sent_at, followup1_at = @followup1_at,
          followup2_at = @followup2_at, contact_name = @contact_name, contact_url = @contact_url,
          notes = @notes, updated_at = @updated_at
        WHERE id = @id`,
-    ).run({ ...next, updated_at: now.toISOString() });
-    return getPipelineItem(db, id);
-  })();
+      ).run({ ...next, updated_at: now.toISOString() });
+      return getPipelineItem(db, id);
+    })
+    .immediate();
 }
 
 /** Creates a row not linked to a scanned posting (status defaults to Not started). */
@@ -155,15 +157,17 @@ export function createPipelineRow(
   now: Date,
 ): PipelineItem {
   const p = pipelineNewSchema.parse(input);
-  return db.transaction((): PipelineItem => {
-    const { id } = db
-      .prepare(
-        `INSERT INTO pipeline (org, status, updated_at) VALUES (?, 'not_started', ?) RETURNING id`,
-      )
-      .get(p.org, now.toISOString()) as { id: number };
-    const { org: _org, ...rest } = p;
-    return updatePipelineRow(db, id, rest, timeZone, now);
-  })();
+  return db
+    .transaction((): PipelineItem => {
+      const { id } = db
+        .prepare(
+          `INSERT INTO pipeline (org, status, updated_at) VALUES (?, 'not_started', ?) RETURNING id`,
+        )
+        .get(p.org, now.toISOString()) as { id: number };
+      const { org: _org, ...rest } = p;
+      return updatePipelineRow(db, id, rest, timeZone, now);
+    })
+    .immediate();
 }
 
 /** Adds opportunities to the pipeline as "Not started". Opportunities already there are skipped. */
@@ -178,21 +182,23 @@ export function addOpportunitiesToPipeline(
     `INSERT INTO pipeline (opportunity_id, org, status, updated_at)
      VALUES (?, ?, 'not_started', ?) RETURNING id`,
   );
-  return db.transaction((): AddToPipelineResult => {
-    const added: number[] = [];
-    let skipped = 0;
-    for (const id of new Set(opportunityIds)) {
-      if (exists.get(id)) {
-        skipped += 1;
-        continue;
+  return db
+    .transaction((): AddToPipelineResult => {
+      const added: number[] = [];
+      let skipped = 0;
+      for (const id of new Set(opportunityIds)) {
+        if (exists.get(id)) {
+          skipped += 1;
+          continue;
+        }
+        const row = org.get(id) as { org: string } | undefined;
+        if (!row) throw new Error(`No opportunity with id ${id}`);
+        const { id: pipelineId } = insert.get(id, row.org, now.toISOString()) as { id: number };
+        added.push(pipelineId);
       }
-      const row = org.get(id) as { org: string } | undefined;
-      if (!row) throw new Error(`No opportunity with id ${id}`);
-      const { id: pipelineId } = insert.get(id, row.org, now.toISOString()) as { id: number };
-      added.push(pipelineId);
-    }
-    return { added, skipped };
-  })();
+      return { added, skipped };
+    })
+    .immediate();
 }
 
 export interface AddToPipelineResult {
@@ -206,12 +212,14 @@ export interface AddToPipelineResult {
 export function removePipelineRows(db: Database.Database, ids: readonly number[]): number {
   if (ids.length === 0) return 0;
   const list = ids.map(() => '?').join(', ');
-  return db.transaction(() => {
-    db.prepare(
-      `DELETE FROM reminders WHERE target_type = 'pipeline' AND target_id IN (${list})`,
-    ).run(...ids);
-    return db.prepare(`DELETE FROM pipeline WHERE id IN (${list})`).run(...ids).changes;
-  })();
+  return db
+    .transaction(() => {
+      db.prepare(
+        `DELETE FROM reminders WHERE target_type = 'pipeline' AND target_id IN (${list})`,
+      ).run(...ids);
+      return db.prepare(`DELETE FROM pipeline WHERE id IN (${list})`).run(...ids).changes;
+    })
+    .immediate();
 }
 
 /**

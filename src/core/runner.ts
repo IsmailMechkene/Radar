@@ -189,95 +189,97 @@ function storeResult(
   at: Date,
 ): Pick<SourceOutcome, 'kept' | 'inserted' | 'updated' | 'closed'> {
   const iso = at.toISOString();
-  return db.transaction(() => {
-    let kept = 0;
-    let inserted = 0;
-    let updated = 0;
-    // The same posting can come back under another dedupe key (title edited); the canonical URL
-    // already linked to an opportunity wins.
-    const byUrl = db.prepare(
-      `SELECT ${KNOWN} FROM opportunity_sources os JOIN opportunities o ON o.id = os.opportunity_id
+  return db
+    .transaction(() => {
+      let kept = 0;
+      let inserted = 0;
+      let updated = 0;
+      // The same posting can come back under another dedupe key (title edited); the canonical URL
+      // already linked to an opportunity wins.
+      const byUrl = db.prepare(
+        `SELECT ${KNOWN} FROM opportunity_sources os JOIN opportunities o ON o.id = os.opportunity_id
          JOIN sources s ON s.id = o.source_id
         WHERE os.url = ? LIMIT 1`,
-    );
-    const sameRole = db.prepare(
-      `SELECT ${KNOWN} FROM opportunities o JOIN sources s ON s.id = o.source_id
+      );
+      const sameRole = db.prepare(
+        `SELECT ${KNOWN} FROM opportunities o JOIN sources s ON s.id = o.source_id
         WHERE o.group_key = ? AND o.closed_at IS NULL AND o.source_id <> ?`,
-    );
-    const link = db.prepare(
-      `INSERT INTO opportunity_sources (opportunity_id, source_id, url, first_seen_at, last_seen_at)
+      );
+      const link = db.prepare(
+        `INSERT INTO opportunity_sources (opportunity_id, source_id, url, first_seen_at, last_seen_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (opportunity_id, source_id, url) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
-    );
-    const takeOver = db.prepare('UPDATE opportunities SET source_id = ? WHERE id = ?');
-    const repeats = adapters[source.kind]?.aggregator === true;
-    const fromEmployer = (k: Known) => adapters[k.kind]?.aggregator !== true;
-    const stored = db
-      .prepare('SELECT opportunity_type FROM opportunities WHERE dedupe_key = ?')
-      .pluck();
-    for (const item of result.items) {
-      const input = toInput(item, source.id);
-      let known = byUrl.get(input.url) as Known | undefined;
-      // Some employers give an internship and the regular job the same title and city: two
-      // postings, so the second one gets a key of its own.
-      const student = STUDENT_TYPES.has(input.opportunity_type);
-      const twin = stored.get(input.dedupe_key) as string | undefined;
-      if (!known && twin !== undefined && STUDENT_TYPES.has(twin) !== student) {
-        input.dedupe_key += student ? '|internship' : '|job';
+      );
+      const takeOver = db.prepare('UPDATE opportunities SET source_id = ? WHERE id = ?');
+      const repeats = adapters[source.kind]?.aggregator === true;
+      const fromEmployer = (k: Known) => adapters[k.kind]?.aggregator !== true;
+      const stored = db
+        .prepare('SELECT opportunity_type FROM opportunities WHERE dedupe_key = ?')
+        .pluck();
+      for (const item of result.items) {
+        const input = toInput(item, source.id);
+        let known = byUrl.get(input.url) as Known | undefined;
+        // Some employers give an internship and the regular job the same title and city: two
+        // postings, so the second one gets a key of its own.
+        const student = STUDENT_TYPES.has(input.opportunity_type);
+        const twin = stored.get(input.dedupe_key) as string | undefined;
+        if (!known && twin !== undefined && STUDENT_TYPES.has(twin) !== student) {
+          input.dedupe_key += student ? '|internship' : '|job';
+        }
+        if (!known && stored.get(input.dedupe_key) === undefined) {
+          // The same role on an aggregator and on the employer's board is one row.
+          const { group_key, countries } = derivedColumns({
+            ...item,
+            opportunity_type: input.opportunity_type,
+          });
+          known = (sameRole.all(group_key, source.id) as Known[]).find(
+            (k) => fromEmployer(k) === repeats && shareCountry(k.countries, countries),
+          );
+        }
+        if (known) {
+          input.dedupe_key = known.dedupe_key;
+          if (item.opportunity_type === 'unknown') input.opportunity_type = known.opportunity_type;
+        }
+        // Outside the search: not stored. One already stored (starred, in the pipeline) is kept
+        // up to date, so it does not look closed.
+        if (!outOfScope(input, scope)) kept += 1;
+        else if (!known && stored.get(input.dedupe_key) === undefined) continue;
+        if (known && repeats && fromEmployer(known)) {
+          link.run(known.id, source.id, input.url, iso, iso);
+          updated += 1;
+          continue;
+        }
+        const r = storeOpportunity(db, input, at);
+        if (known && !repeats && !fromEmployer(known)) takeOver.run(source.id, known.id);
+        if (r.inserted) inserted += 1;
+        else updated += 1;
       }
-      if (!known && stored.get(input.dedupe_key) === undefined) {
-        // The same role on an aggregator and on the employer's board is one row.
-        const { group_key, countries } = derivedColumns({
-          ...item,
-          opportunity_type: input.opportunity_type,
-        });
-        known = (sameRole.all(group_key, source.id) as Known[]).find(
-          (k) => fromEmployer(k) === repeats && shareCountry(k.countries, countries),
-        );
-      }
-      if (known) {
-        input.dedupe_key = known.dedupe_key;
-        if (item.opportunity_type === 'unknown') input.opportunity_type = known.opportunity_type;
-      }
-      // Outside the search: not stored. One already stored (starred, in the pipeline) is kept
-      // up to date, so it does not look closed.
-      if (!outOfScope(input, scope)) kept += 1;
-      else if (!known && stored.get(input.dedupe_key) === undefined) continue;
-      if (known && repeats && fromEmployer(known)) {
-        link.run(known.id, source.id, input.url, iso, iso);
-        updated += 1;
-        continue;
-      }
-      const r = storeOpportunity(db, input, at);
-      if (known && !repeats && !fromEmployer(known)) takeOver.run(source.id, known.id);
-      if (r.inserted) inserted += 1;
-      else updated += 1;
-    }
 
-    db.prepare(
-      `UPDATE sources SET last_ok_at = ?, last_error = NULL, consecutive_empty = ?, last_kept = ?
+      db.prepare(
+        `UPDATE sources SET last_ok_at = ?, last_error = NULL, consecutive_empty = ?, last_kept = ?
         WHERE id = ?`,
-    ).run(iso, result.items.length === 0 ? source.consecutive_empty + 1 : 0, kept, source.id);
+      ).run(iso, result.items.length === 0 ? source.consecutive_empty + 1 : 0, kept, source.id);
 
-    // Close what disappeared, but never on an empty answer (a broken source must not close
-    // everything). An opportunity closes only when every source linking it has been scanned
-    // successfully since it was last seen there.
-    let closed = 0;
-    if (result.items.length > 0) {
-      closed = db
-        .prepare(
-          `UPDATE opportunities SET closed_at = @at
+      // Close what disappeared, but never on an empty answer (a broken source must not close
+      // everything). An opportunity closes only when every source linking it has been scanned
+      // successfully since it was last seen there.
+      let closed = 0;
+      if (result.items.length > 0) {
+        closed = db
+          .prepare(
+            `UPDATE opportunities SET closed_at = @at
             WHERE closed_at IS NULL
               AND id IN (SELECT opportunity_id FROM opportunity_sources WHERE source_id = @source)
               AND NOT EXISTS (
                 SELECT 1 FROM opportunity_sources os JOIN sources s ON s.id = os.source_id
                  WHERE os.opportunity_id = opportunities.id
                    AND (s.last_ok_at IS NULL OR os.last_seen_at >= s.last_ok_at))`,
-        )
-        .run({ at: iso, source: source.id }).changes;
-    }
-    return { kept, inserted, updated, closed };
-  })();
+          )
+          .run({ at: iso, source: source.id }).changes;
+      }
+      return { kept, inserted, updated, closed };
+    })
+    .immediate();
 }
 
 /** The description already stored for a posting not edited since Radar last saw it. */

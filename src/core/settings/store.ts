@@ -14,9 +14,11 @@ const KEYS = settingKeySchema.options;
 /** Inserts defaults for keys that have no row yet. Returns the keys that were seeded. */
 export function seedDefaultSettings(db: Database.Database): SettingKey[] {
   const insert = db.prepare('INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)');
-  return db.transaction(() =>
-    KEYS.filter((key) => insert.run(key, JSON.stringify(DEFAULT_SETTINGS[key])).changes > 0),
-  )();
+  return db
+    .transaction(() =>
+      KEYS.filter((key) => insert.run(key, JSON.stringify(DEFAULT_SETTINGS[key])).changes > 0),
+    )
+    .immediate();
 }
 
 function parseStored(key: SettingKey, valueJson: string): unknown {
@@ -72,6 +74,6 @@ export function saveSearchAnswers(
   db.transaction(() => {
     for (const [key, value] of Object.entries(parsed)) setSetting(db, key as SettingKey, value);
     setSetting(db, 'onboardedAt', now.toISOString());
-  })();
+  }).immediate();
   return getAllSettings(db);
 }

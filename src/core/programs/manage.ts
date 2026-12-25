@@ -173,48 +173,50 @@ export function updateProgram(
   now: Date,
 ): ProgramItem {
   const p = programPatchSchema.parse(patch);
-  return db.transaction((): ProgramItem => {
-    const before = getProgram(db, id);
-    const sets: string[] = [];
-    const values: Record<string, unknown> = { id, edited_at: now.toISOString() };
-    const set = (column: string, value: unknown) => {
-      sets.push(`${column} = @${column}`);
-      values[column] = value;
-    };
-    for (const k of [
-      'name',
-      'org',
-      'url',
-      'status',
-      'deadline_status',
-      'typical_open',
-      'typical_deadline',
-      'notes',
-    ] as const) {
-      if (p[k] !== undefined) set(k, p[k]);
-    }
-    if (p.open_date !== undefined)
-      set('expected_open_at', p.open_date ? day(p.open_date, 'start', timeZone) : null);
-    if (p.deadline_date !== undefined)
-      set('expected_deadline_at', p.deadline_date ? day(p.deadline_date, 'end', timeZone) : null);
-    if (sets.length > 0) {
-      if (p.name !== undefined && p.name !== before.name) {
-        const clash = db
-          .prepare('SELECT 1 FROM programs WHERE name = ? AND id <> ?')
-          .get(p.name, id);
-        if (clash) throw new Error(`A program named "${p.name}" already exists`);
+  return db
+    .transaction((): ProgramItem => {
+      const before = getProgram(db, id);
+      const sets: string[] = [];
+      const values: Record<string, unknown> = { id, edited_at: now.toISOString() };
+      const set = (column: string, value: unknown) => {
+        sets.push(`${column} = @${column}`);
+        values[column] = value;
+      };
+      for (const k of [
+        'name',
+        'org',
+        'url',
+        'status',
+        'deadline_status',
+        'typical_open',
+        'typical_deadline',
+        'notes',
+      ] as const) {
+        if (p[k] !== undefined) set(k, p[k]);
       }
-      db.prepare(
-        `UPDATE programs SET ${sets.join(', ')}, edited_at = @edited_at WHERE id = @id`,
-      ).run(values);
-    }
-    if (p.url !== undefined || (p.name !== undefined && p.name !== before.name)) {
-      const url = p.url !== undefined ? p.url : before.url;
-      setWatchedPage(db, id, p.name ?? before.name, url, now);
-    }
-    if (p.review_alert_id) markAlertReviewed(db, p.review_alert_id, now);
-    return getProgram(db, id);
-  })();
+      if (p.open_date !== undefined)
+        set('expected_open_at', p.open_date ? day(p.open_date, 'start', timeZone) : null);
+      if (p.deadline_date !== undefined)
+        set('expected_deadline_at', p.deadline_date ? day(p.deadline_date, 'end', timeZone) : null);
+      if (sets.length > 0) {
+        if (p.name !== undefined && p.name !== before.name) {
+          const clash = db
+            .prepare('SELECT 1 FROM programs WHERE name = ? AND id <> ?')
+            .get(p.name, id);
+          if (clash) throw new Error(`A program named "${p.name}" already exists`);
+        }
+        db.prepare(
+          `UPDATE programs SET ${sets.join(', ')}, edited_at = @edited_at WHERE id = @id`,
+        ).run(values);
+      }
+      if (p.url !== undefined || (p.name !== undefined && p.name !== before.name)) {
+        const url = p.url !== undefined ? p.url : before.url;
+        setWatchedPage(db, id, p.name ?? before.name, url, now);
+      }
+      if (p.review_alert_id) markAlertReviewed(db, p.review_alert_id, now);
+      return getProgram(db, id);
+    })
+    .immediate();
 }
 
 export function createProgram(
@@ -224,36 +226,40 @@ export function createProgram(
   now: Date,
 ): ProgramItem {
   const p = programNewSchema.parse(input);
-  return db.transaction((): ProgramItem => {
-    if (db.prepare('SELECT 1 FROM programs WHERE name = ?').get(p.name)) {
-      throw new Error(`A program named "${p.name}" already exists`);
-    }
-    const { id } = db
-      .prepare(
-        `INSERT INTO programs (name, deadline_status, next_check_at, seeded) VALUES (?, 'unknown', ?, 0) RETURNING id`,
-      )
-      .get(p.name, now.toISOString()) as { id: number };
-    const { name: _name, ...rest } = p;
-    return updateProgram(db, id, { ...rest, url: rest.url ?? null }, timeZone, now);
-  })();
+  return db
+    .transaction((): ProgramItem => {
+      if (db.prepare('SELECT 1 FROM programs WHERE name = ?').get(p.name)) {
+        throw new Error(`A program named "${p.name}" already exists`);
+      }
+      const { id } = db
+        .prepare(
+          `INSERT INTO programs (name, deadline_status, next_check_at, seeded) VALUES (?, 'unknown', ?, 0) RETURNING id`,
+        )
+        .get(p.name, now.toISOString()) as { id: number };
+      const { name: _name, ...rest } = p;
+      return updateProgram(db, id, { ...rest, url: rest.url ?? null }, timeZone, now);
+    })
+    .immediate();
 }
 
 /** Deletes a program you added, with its watched page, alerts and reminders. Seeded ones refuse. */
 export function deleteProgram(db: Database.Database, id: number): number {
-  return db.transaction(() => {
-    const row = db.prepare('SELECT seeded, source_id FROM programs WHERE id = ?').get(id) as
-      { seeded: number; source_id: number | null } | undefined;
-    if (!row) throw new Error(`No program with id ${id}`);
-    if (row.seeded)
-      throw new Error(
-        'Programs from the watchlist seed come back at every start; mark it Not applicable instead',
-      );
-    db.prepare("DELETE FROM reminders WHERE target_type = 'program' AND target_id = ?").run(id);
-    db.prepare('DELETE FROM alerts WHERE program_id = ?').run(id);
-    const changes = db.prepare('DELETE FROM programs WHERE id = ?').run(id).changes;
-    if (row.source_id !== null) db.prepare('DELETE FROM sources WHERE id = ?').run(row.source_id);
-    return changes;
-  })();
+  return db
+    .transaction(() => {
+      const row = db.prepare('SELECT seeded, source_id FROM programs WHERE id = ?').get(id) as
+        { seeded: number; source_id: number | null } | undefined;
+      if (!row) throw new Error(`No program with id ${id}`);
+      if (row.seeded)
+        throw new Error(
+          'Programs from the watchlist seed come back at every start; mark it Not applicable instead',
+        );
+      db.prepare("DELETE FROM reminders WHERE target_type = 'program' AND target_id = ?").run(id);
+      db.prepare('DELETE FROM alerts WHERE program_id = ?').run(id);
+      const changes = db.prepare('DELETE FROM programs WHERE id = ?').run(id).changes;
+      if (row.source_id !== null) db.prepare('DELETE FROM sources WHERE id = ?').run(row.source_id);
+      return changes;
+    })
+    .immediate();
 }
 
 export function markAlertReviewed(db: Database.Database, alertId: number, now: Date): void {

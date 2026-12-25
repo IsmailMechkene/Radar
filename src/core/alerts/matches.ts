@@ -119,9 +119,11 @@ export function takeMatchAlerts(
   const at = o.now.toISOString();
   const mark = db.prepare('UPDATE opportunities SET alerted_at = ? WHERE id = ?');
   const handle = (ps: readonly Pending[]) =>
-    db.transaction(() => {
-      for (const p of ps) mark.run(at, p.id);
-    })();
+    db
+      .transaction(() => {
+        for (const p of ps) mark.run(at, p.id);
+      })
+      .immediate();
 
   const ready = rows.filter((p) => !unscored(p));
   handle(ready.filter((p) => !qualifies(p, o.mode)));

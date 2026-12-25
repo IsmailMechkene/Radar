@@ -9,6 +9,7 @@ import { latestFinishedRun, latestSuccessfulRun } from '../src/core/db/runs';
 import { canonicalUrl, dedupeKey, normalizeText } from '../src/core/dedupe';
 import { createHttpClient, type FetchFn } from '../src/core/http/client';
 import { defaultDataDir } from '../src/core/paths';
+import { openDatabase } from '../src/core/db/open';
 import { runScan, scannableSources } from '../src/core/runner';
 import type { SearchScope } from '../src/core/scope';
 import { parseSeedSources } from '../src/core/sources/seeds';
@@ -172,6 +173,30 @@ describe('runScan', () => {
     expect(t.db.prepare('SELECT COUNT(*) FROM opportunities').pluck().get()).toBe(2);
     const row = openItems(t.db)[0]!;
     expect(row.first_seen_at).toBe(T0.toISOString());
+  });
+
+  it('a source is stored while another connection keeps writing (the scoring thread)', async () => {
+    const other = openDatabase(t.db.name);
+    other.pragma('busy_timeout = 0');
+    let tries = 0;
+    // Every read of the title is a moment where the other connection tries to save something.
+    const posting = Object.defineProperty(item(), 'title', {
+      enumerable: true,
+      get: () => {
+        tries++;
+        try {
+          other.prepare("UPDATE sources SET name = name WHERE kind = 'sample'").run();
+        } catch (err) {
+          expect((err as Error).message).toBe('database is locked');
+        }
+        return 'ML Intern';
+      },
+    });
+    a.set({ items: [posting], errors: [] });
+    const { outcomes } = await scan(T0);
+    other.close();
+    expect(tries).toBeGreaterThan(0);
+    expect(outcomes[0]).toMatchObject({ ok: true, inserted: 1, error: null });
   });
 
   it('a removed posting gets closed_at, and reopens if it comes back (M3)', async () => {

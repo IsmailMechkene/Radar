@@ -188,46 +188,48 @@ export async function checkPage(
   }
   const hash = hashText(text);
 
-  return db.transaction((): PageCheck => {
-    db.prepare(
-      'UPDATE sources SET last_ok_at = ?, last_error = NULL, consecutive_empty = ? WHERE id = ?',
-    ).run(iso, text === '' ? source.consecutive_empty + 1 : 0, source.id);
-    const hours = opts.minIntervalHours ?? 20;
-    db.prepare('UPDATE programs SET next_check_at = ? WHERE source_id = ?').run(
-      new Date(opts.now.getTime() + hours * 3_600_000).toISOString(),
-      source.id,
-    );
-
-    const raw = db
-      .prepare(
-        'SELECT id, content_hash, text_excerpt, fetched_at FROM page_snapshots WHERE source_id = ? ORDER BY id DESC LIMIT 1',
-      )
-      .get(source.id);
-    const prev = raw === undefined ? undefined : snapshotSchema.parse(raw);
-    if (prev?.content_hash === hash) return { source: source.name, outcome: 'unchanged' };
-
-    db.prepare(
-      'INSERT INTO page_snapshots (source_id, content_hash, text_excerpt, fetched_at) VALUES (?, ?, ?, ?)',
-    ).run(source.id, hash, text, iso);
-    if (!prev) return { source: source.name, outcome: 'baseline' };
-
-    const program = db
-      .prepare('SELECT id, name FROM programs WHERE source_id = ?')
-      .get(source.id) as { id: number; name: string } | undefined;
-    const { id } = db
-      .prepare(
-        `INSERT INTO alerts (kind, source_id, program_id, title, body, created_at)
-         VALUES ('page_changed', ?, ?, ?, ?, ?) RETURNING id`,
-      )
-      .get(
+  return db
+    .transaction((): PageCheck => {
+      db.prepare(
+        'UPDATE sources SET last_ok_at = ?, last_error = NULL, consecutive_empty = ? WHERE id = ?',
+      ).run(iso, text === '' ? source.consecutive_empty + 1 : 0, source.id);
+      const hours = opts.minIntervalHours ?? 20;
+      db.prepare('UPDATE programs SET next_check_at = ? WHERE source_id = ?').run(
+        new Date(opts.now.getTime() + hours * 3_600_000).toISOString(),
         source.id,
-        program?.id ?? null,
-        `${program?.name ?? source.name}: page changed, review`,
-        diffText(prev.text_excerpt ?? '', text),
-        iso,
-      ) as { id: number };
-    return { source: source.name, outcome: 'changed', alertId: id };
-  })();
+      );
+
+      const raw = db
+        .prepare(
+          'SELECT id, content_hash, text_excerpt, fetched_at FROM page_snapshots WHERE source_id = ? ORDER BY id DESC LIMIT 1',
+        )
+        .get(source.id);
+      const prev = raw === undefined ? undefined : snapshotSchema.parse(raw);
+      if (prev?.content_hash === hash) return { source: source.name, outcome: 'unchanged' };
+
+      db.prepare(
+        'INSERT INTO page_snapshots (source_id, content_hash, text_excerpt, fetched_at) VALUES (?, ?, ?, ?)',
+      ).run(source.id, hash, text, iso);
+      if (!prev) return { source: source.name, outcome: 'baseline' };
+
+      const program = db
+        .prepare('SELECT id, name FROM programs WHERE source_id = ?')
+        .get(source.id) as { id: number; name: string } | undefined;
+      const { id } = db
+        .prepare(
+          `INSERT INTO alerts (kind, source_id, program_id, title, body, created_at)
+         VALUES ('page_changed', ?, ?, ?, ?, ?) RETURNING id`,
+        )
+        .get(
+          source.id,
+          program?.id ?? null,
+          `${program?.name ?? source.name}: page changed, review`,
+          diffText(prev.text_excerpt ?? '', text),
+          iso,
+        ) as { id: number };
+      return { source: source.name, outcome: 'changed', alertId: id };
+    })
+    .immediate();
 }
 
 /** Checks every watched page that is due. One at a time; the fetch layer paces each host. */

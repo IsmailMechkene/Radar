@@ -296,19 +296,21 @@ export function markTargetDone(
   id: number,
   now: Date,
 ): number[] {
-  return db.transaction(() => {
-    const ids = (
-      db
-        .prepare(
-          'SELECT id FROM reminders WHERE target_type = ? AND target_id = ? AND done_at IS NULL',
-        )
-        .all(type, id) as { id: number }[]
-    ).map((r) => r.id);
-    if (ids.length === 0) throw new Error('This item has no open reminders');
-    const set = db.prepare('UPDATE reminders SET done_at = ? WHERE id = ?');
-    for (const r of ids) set.run(now.toISOString(), r);
-    return ids;
-  })();
+  return db
+    .transaction(() => {
+      const ids = (
+        db
+          .prepare(
+            'SELECT id FROM reminders WHERE target_type = ? AND target_id = ? AND done_at IS NULL',
+          )
+          .all(type, id) as { id: number }[]
+      ).map((r) => r.id);
+      if (ids.length === 0) throw new Error('This item has no open reminders');
+      const set = db.prepare('UPDATE reminders SET done_at = ? WHERE id = ?');
+      for (const r of ids) set.run(now.toISOString(), r);
+      return ids;
+    })
+    .immediate();
 }
 
 /** Undo of `markTargetDone`. */
@@ -375,8 +377,10 @@ export function addManualDeadline(
 
 /** Deletes a manual deadline and its reminders. */
 export function removeManualDeadline(db: Database.Database, id: number): number {
-  return db.transaction(() => {
-    db.prepare("DELETE FROM reminders WHERE target_type = 'manual' AND target_id = ?").run(id);
-    return db.prepare('DELETE FROM manual_deadlines WHERE id = ?').run(id).changes;
-  })();
+  return db
+    .transaction(() => {
+      db.prepare("DELETE FROM reminders WHERE target_type = 'manual' AND target_id = ?").run(id);
+      return db.prepare('DELETE FROM manual_deadlines WHERE id = ?').run(id).changes;
+    })
+    .immediate();
 }
