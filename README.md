@@ -17,7 +17,24 @@ UI work follows [DESIGN.md](DESIGN.md).
 npm install
 ```
 
-## Run
+## Install on Windows
+
+```sh
+npm run dist
+```
+
+builds `release/Radar-Setup-<version>.exe`. Run it to install Radar for your user (no administrator
+rights), with a desktop and a Start menu shortcut. The installer is not signed, so Windows
+SmartScreen may warn the first time: **More info**, then **Run anyway**.
+
+- The installed app uses the same data as `npm run dev` (`%APPDATA%\radar`), so nothing has to be
+  set up again. Only one of the two can run at a time.
+- To update, quit Radar from the tray and run a newer installer.
+- **Settings → Launch at login** opens Radar when you sign in to Windows. Its data is locked until
+  you enter your password, so scans start after that.
+- Uninstalling keeps your data; delete `%APPDATA%\radar` yourself to remove it.
+
+## Run from the source
 
 ```sh
 npm run dev
@@ -64,7 +81,8 @@ npm test           # unit tests (run under plain Node, no Electron)
 npm run typecheck
 npm run lint
 npm run shot       # screenshots of the app next to the design, saved to shots/
-npm run icons      # redraw the app and tray icons in resources/ from scripts/make-icons.mjs
+npm run icons      # redraw the app, tray and page icons from scripts/make-icons.mjs
+npm run dist       # Windows installer in release/ (electron-builder.yml)
 ```
 
 ## Sources and scanning

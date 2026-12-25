@@ -457,8 +457,8 @@ export function SettingsPage({
           title="Launch at login"
           description={
             isPackaged
-              ? 'Start Radar in the tray when you sign in'
-              : 'Start Radar in the tray when you sign in. Not applied in development builds.'
+              ? 'Open Radar when you sign in to the computer. It scans once you enter your password.'
+              : 'Open Radar when you sign in to the computer. Only the installed app does this.'
           }
         >
           <Switch

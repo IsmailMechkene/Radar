@@ -1,0 +1,61 @@
+# Windows installer: npm run dist -> release/Radar-Setup-<version>.exe
+# Installs for the current user (no administrator rights) and keeps the data in %APPDATA%\radar,
+# the same folder the development version uses.
+appId: app.radar.desktop # must equal setAppUserModelId in src/main/index.ts
+productName: Radar
+copyright: Copyright © 2026 Ismail Mechkene
+
+directories:
+  output: release
+  buildResources: resources
+
+# Only what runs: the built app, the seeds it reads and its icons. The renderer's libraries are
+# bundled into out/, so they are devDependencies and stay out of node_modules here.
+files:
+  - out/**
+  - seeds/**
+  - resources/icon.ico
+  - resources/icon.png
+  - resources/tray*.png
+  - package.json
+  - '!**/*.map'
+  # SQLite ships its C sources; only the ready-made binary in prebuilds/ is used.
+  - '!node_modules/better-sqlite3-multiple-ciphers/{build,deps,src,binding.gyp}'
+  - '!node_modules/zod/src'
+npmRebuild: false # the SQLite package brings Node-API binaries that fit any Electron
+electronLanguages: [en-US]
+
+# The installed app only runs its own code: not as plain Node, no debugger or NODE_OPTIONS, and
+# app.asar must be the one that was built.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: resources/icon.ico
+  files:
+    - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{darwin,linux,linuxmusl}-*.node'
+    - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-arm64.node'
+
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: Radar-Setup-${version}.${ext}
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  installerHeaderIcon: resources/icon.ico
+  uninstallDisplayName: Radar
+  shortcutName: Radar
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false # the encrypted data and backups stay
+  include: resources/installer.nsh
+
+publish: null

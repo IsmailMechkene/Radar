@@ -7,6 +7,7 @@
 //   icon.ico        16-256 px (Windows), PNG entries
 //   icon.icns       16-1024 px (macOS), the tile on Apple's icon grid with its shadow
 //   tray.png        16 px + tray@2x.png 32 px, the tray icon (Electron picks @2x on HiDPI)
+//   ../src/renderer/public/favicon.svg   the small variant, for the page itself
 //
 // Brand colors follow --brand-from / --brand-to in tokens.css.
 import { app, BrowserWindow } from 'electron';
@@ -15,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'resources');
+const PUBLIC = join(OUT, '..', 'src', 'renderer', 'public');
 const BRAND_FROM = '#2d9bff';
 const BRAND_TO = '#0a6cdb';
 
@@ -167,6 +169,8 @@ async function main() {
   };
 
   writeFileSync(join(OUT, 'icon.svg'), svg(1024));
+  mkdirSync(PUBLIC, { recursive: true });
+  writeFileSync(join(PUBLIC, 'favicon.svg'), svg(32));
   writeFileSync(join(OUT, 'icon.png'), await png(512));
 
   const icoEntries = [];
@@ -193,6 +197,7 @@ async function main() {
   writeFileSync(join(OUT, 'tray.png'), await png(16));
   writeFileSync(join(OUT, 'tray@2x.png'), await png(32));
 
+  mkdirSync(join(OUT, '..', 'shots'), { recursive: true });
   // Previews for checking by eye (not shipped): large, medium and the small variants.
   writeFileSync(join(OUT, '..', 'shots', 'icon-preview-1024.png'), await png(1024));
   writeFileSync(
