@@ -52,7 +52,7 @@ import { fillDerived } from '../core/derived';
 import { createPasses, type Passes } from './passes';
 import { relinkPipeline } from '../core/db/pipeline';
 import { prepareEncryptedDatabase } from '../core/vault/encrypt';
-import { applyAutostart, createLifecycle, type WindowKind } from './lifecycle';
+import { applyAutostart, createLifecycle, type Replaces, type WindowKind } from './lifecycle';
 import { createScanService, type ScanService } from './scan';
 import { createScheduler, type Scheduler } from './scheduler';
 import { checkPage, watchPages } from '../core/watch/pages';
@@ -152,7 +152,7 @@ function isAppUrl(url: string | undefined): boolean {
     : url.startsWith(own);
 }
 
-function createWindow(kind: WindowKind, onShown?: () => void): BrowserWindow {
+function createWindow(kind: WindowKind, replaces?: Replaces): BrowserWindow {
   const size: BrowserWindowConstructorOptions =
     kind === 'lock'
       ? { width: 1080, height: 680, minWidth: 900, minHeight: 600, center: true }
@@ -185,10 +185,16 @@ function createWindow(kind: WindowKind, onShown?: () => void): BrowserWindow {
   win.on('leave-full-screen', sendState);
   // The app opens maximized (full work area), not at a fixed size; the login window centred.
   win.once('ready-to-show', () => {
-    if (kind === 'app') win.maximize();
-    win.show();
-    win.focus();
-    onShown?.();
+    const open = () => {
+      if (kind === 'app') win.maximize();
+      win.show();
+      win.focus();
+    };
+    if (replaces?.minimized()) {
+      win.once('restore', open);
+      win.minimize();
+    } else open();
+    replaces?.onShown();
   });
   // Links never open inside the app: new windows are denied and off-app navigation is blocked.
   // External links go through window.radar.app.openExternal (http/https only).

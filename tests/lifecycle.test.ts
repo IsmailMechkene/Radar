@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyAutostart, createLifecycle, type WindowKind } from '../src/main/lifecycle';
+import {
+  applyAutostart,
+  createLifecycle,
+  type Replaces,
+  type WindowKind,
+} from '../src/main/lifecycle';
 
 function fakeWindow() {
   return {
@@ -8,7 +13,6 @@ function fakeWindow() {
     focus: vi.fn<() => void>(),
     restore: vi.fn<() => void>(),
     isMinimized: vi.fn<() => boolean>(() => false),
-    isVisible: vi.fn<() => boolean>(() => true),
     destroy: vi.fn<() => void>(),
   };
 }
@@ -88,13 +92,16 @@ describe('lifecycle', () => {
 describe('login window and app window', () => {
   function swapSetup() {
     let kind: WindowKind = 'lock';
-    const created: { kind: WindowKind; win: ReturnType<typeof fakeWindow>; shown?: () => void }[] =
-      [];
+    const created: {
+      kind: WindowKind;
+      win: ReturnType<typeof fakeWindow>;
+      replaces?: Replaces;
+    }[] = [];
     const lifecycle = createLifecycle({
       app: { quit: vi.fn() },
-      createWindow: (k, onShown) => {
+      createWindow: (k, replaces) => {
         const win = fakeWindow();
-        created.push({ kind: k, win, shown: onShown });
+        created.push({ kind: k, win, replaces });
         return win;
       },
       windowKind: () => kind,
@@ -111,7 +118,7 @@ describe('login window and app window', () => {
     lifecycle.syncWindowKind();
     expect(created.map((c) => c.kind)).toEqual(['lock', 'app']);
     expect(created[0]!.win.destroy).not.toHaveBeenCalled(); // no gap while the app loads
-    created[1]!.shown?.();
+    created[1]!.replaces?.onShown();
     expect(created[0]!.win.destroy).toHaveBeenCalledOnce();
     // The login window closing does not forget the app window.
     lifecycle.handleWindowClosed(created[0]!.win);
@@ -125,7 +132,7 @@ describe('login window and app window', () => {
     const { lifecycle, created, setKind } = swapSetup();
     setKind('app');
     lifecycle.showWindow();
-    created[0]!.win.isVisible.mockReturnValue(false);
+    lifecycle.handleWindowClose(created[0]!.win, closeEvent());
     setKind('lock'); // locked from the tray
     lifecycle.syncWindowKind();
     expect(created[0]!.win.destroy).toHaveBeenCalledOnce();
@@ -133,6 +140,24 @@ describe('login window and app window', () => {
     expect(lifecycle.current()).toBeNull();
     lifecycle.showWindow();
     expect(created.map((c) => c.kind)).toEqual(['app', 'lock']);
+    // Open again: from here a swap replaces the window on screen.
+    setKind('app');
+    lifecycle.syncWindowKind();
+    expect(created.map((c) => c.kind)).toEqual(['app', 'lock', 'app']);
+  });
+
+  it('a window minimized while it unlocks is replaced by a minimized one, not dropped', () => {
+    const { lifecycle, created, setKind } = swapSetup();
+    lifecycle.showWindow();
+    created[0]!.win.isMinimized.mockReturnValue(true);
+    setKind('app');
+    lifecycle.syncWindowKind();
+    expect(created.map((c) => c.kind)).toEqual(['lock', 'app']);
+    expect(created[1]!.replaces?.minimized()).toBe(true);
+    expect(lifecycle.current()?.window).toBe(created[1]!.win);
+    // Brought back before the new window was ready: that one opens normally.
+    created[0]!.win.isMinimized.mockReturnValue(false);
+    expect(created[1]!.replaces?.minimized()).toBe(false);
   });
 });
 
