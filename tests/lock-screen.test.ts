@@ -13,9 +13,12 @@ describe('lock screen', () => {
     expect(lockView({ state: 'setup', hasPlainData: true })).toBe('setup');
     expect(lockView({ state: 'locked' })).toBe('locked');
     expect(lockView({ state: 'error', message: 'keys.json is damaged' })).toBe('error');
-    const unlocked = { state: 'unlocked' } as const;
+    const unlocked = { state: 'unlocked', askSearch: false } as const;
     expect(lockView({ ...unlocked, recoveryKey: 'ABCD-EFGH' })).toBe('recovery-key');
     expect(lockView({ ...unlocked, recoveryKey: null })).toBe('app');
+    // First launch: the recovery key, then the search questions, then the app.
+    expect(lockView({ ...unlocked, askSearch: true, recoveryKey: 'ABCD' })).toBe('recovery-key');
+    expect(lockView({ ...unlocked, askSearch: true, recoveryKey: null })).toBe('questions');
   });
 
   it('checks a new password against the three requirements', () => {

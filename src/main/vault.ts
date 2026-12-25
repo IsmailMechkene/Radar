@@ -27,6 +27,8 @@ export interface VaultDeps {
   open: (dataKey: Buffer) => Promise<void>;
   /** Stops everything, closes the database. */
   close: () => Promise<void>;
+  /** While open: true until the first-launch search questions are answered. */
+  askSearch?: () => boolean;
   /** Called after every state change (tray menu, renderer). */
   onChange?: (status: VaultStatus) => void;
 }
@@ -45,7 +47,13 @@ export function createVault(deps: VaultDeps) {
   };
 
   function status(): VaultStatus {
-    if (dataKey) return { state: 'unlocked', recoveryKey: pendingRecovery };
+    if (dataKey) {
+      return {
+        state: 'unlocked',
+        recoveryKey: pendingRecovery,
+        askSearch: deps.askSearch?.() ?? false,
+      };
+    }
     try {
       if (readKeyFile(deps.dataDir)) return { state: 'locked' };
     } catch (err) {
@@ -153,6 +161,9 @@ export function createVault(deps: VaultDeps) {
         }
         return status();
       }),
+
+    /** The search questions were answered: tell the window and the tray. */
+    refresh: changed,
 
     isUnlocked: () => dataKey !== null,
   };

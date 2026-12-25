@@ -43,10 +43,13 @@ export function LockFrame({
   children,
   back,
   footer,
+  wide,
 }: {
   children: ReactNode;
   back?: { label: string; onClick: () => void };
   footer?: FooterLink;
+  /** A wider column, for the search questions. */
+  wide?: boolean;
 }) {
   return (
     <div className="flex h-full w-full flex-col bg-bg">
@@ -62,7 +65,12 @@ export function LockFrame({
       <div className="flex min-h-0 flex-1">
         <main className="flex min-w-0 flex-1 overflow-y-auto px-10 pt-2 pb-6">
           {/* m-auto centres the column and still scrolls from the top when it is taller. */}
-          <div className="m-auto flex w-full max-w-(--lock-form-width) flex-col">
+          <div
+            className={cn(
+              'm-auto flex w-full flex-col',
+              wide ? 'max-w-(--lock-form-width-wide)' : 'max-w-(--lock-form-width)',
+            )}
+          >
             {back && (
               <button
                 type="button"

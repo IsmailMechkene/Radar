@@ -78,9 +78,13 @@ export function Select<T extends string>({
 
   useEffect(() => {
     if (!open) return;
-    listRef.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
+    // Next frame: the popover may still be fitting the list to the window.
+    const frame = requestAnimationFrame(() =>
+      listRef.current
+        ?.querySelector(`[data-index="${active}"]`)
+        ?.scrollIntoView({ block: 'nearest' }),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [active, open]);
 
   function onListKey(e: KeyboardEvent) {
@@ -150,7 +154,13 @@ export function Select<T extends string>({
           tabIndex={-1}
           onKeyDown={onListKey}
           aria-activedescendant={visible[active] ? `${listId}-${active}` : undefined}
-          className="max-h-80 min-w-(--popover-width) overflow-y-auto outline-none"
+          className={cn(
+            'min-w-(--popover-width) overflow-y-auto outline-none',
+            // Less in a small window: the filter field and the padding take the rest.
+            filterable
+              ? 'max-h-[min(--spacing(80),calc(var(--popover-room,100vh)-(--spacing(12))))]'
+              : 'max-h-[min(--spacing(80),calc(var(--popover-room,100vh)-(--spacing(3))))]',
+          )}
         >
           {visible.length === 0 && (
             <li className="px-2.5 py-1.5 text-body text-fg-3">No matches</li>

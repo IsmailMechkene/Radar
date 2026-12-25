@@ -304,7 +304,11 @@ describe('vault (lock state in main)', () => {
     expect(recoveryKey).toMatch(/^(\w{4}-){7}\w{4}$/);
     expect(isPlainDatabase(resolveDbPath(dir))).toBe(false);
     expect(opened).toHaveLength(1);
-    expect(await vault.confirmRecoveryKey()).toEqual({ state: 'unlocked', recoveryKey: null });
+    expect(await vault.confirmRecoveryKey()).toEqual({
+      state: 'unlocked',
+      recoveryKey: null,
+      askSearch: false,
+    });
     expect(readKeyFile(dir)!.recovery.confirmedAt).toBe(NOW.toISOString());
     // The recovery key from setup still opens the data.
     expect(unlockWithRecoveryKey(readKeyFile(dir)!, recoveryKey!)).toEqual(opened[0]);
@@ -319,9 +323,34 @@ describe('vault (lock state in main)', () => {
     expect(closes()).toBe(1);
     expect(vault.isUnlocked()).toBe(false);
     await expect(vault.unlock('wrong password')).rejects.toThrow(/Wrong password/);
-    expect(await vault.unlock(PASSWORD)).toEqual({ state: 'unlocked', recoveryKey: null });
+    expect(await vault.unlock(PASSWORD)).toEqual({
+      state: 'unlocked',
+      recoveryKey: null,
+      askSearch: false,
+    });
     expect(opened[1]).toEqual(opened[0]);
     expect(events).toEqual(['unlocked', 'unlocked', 'locked', 'unlocked']);
+  });
+
+  it('asks the search questions until they are answered, then never again', async () => {
+    let answered = false;
+    const statuses: AuthStatus[] = [];
+    const vault = createVault({
+      dataDir: dir,
+      now: () => NOW,
+      scrypt: FAST,
+      open: async () => undefined,
+      close: async () => undefined,
+      askSearch: () => !answered,
+      onChange: (s) => statuses.push(s),
+    });
+    await vault.setup(PASSWORD);
+    expect(await vault.confirmRecoveryKey()).toMatchObject({ askSearch: true });
+    answered = true;
+    vault.refresh();
+    expect(statuses.at(-1)).toEqual({ state: 'unlocked', recoveryKey: null, askSearch: false });
+    await vault.lock();
+    expect(await vault.unlock(PASSWORD)).toMatchObject({ askSearch: false });
   });
 
   it('opens data that was linked to an online account with the same password, offline', async () => {
@@ -341,7 +370,11 @@ describe('vault (lock state in main)', () => {
 
     const { vault, opened } = setup();
     expect(vault.status()).toEqual({ state: 'locked' });
-    expect(await vault.unlock('correct horse')).toEqual({ state: 'unlocked', recoveryKey: null });
+    expect(await vault.unlock('correct horse')).toEqual({
+      state: 'unlocked',
+      recoveryKey: null,
+      askSearch: false,
+    });
     expect(opened[0]).toEqual(first.opened[0]);
     expect(readKeyFile(dir)).not.toHaveProperty('account');
   });
@@ -369,6 +402,7 @@ describe('vault (lock state in main)', () => {
     expect(await vault.recover(recoveryKey.toLowerCase(), 'new password here')).toEqual({
       state: 'unlocked',
       recoveryKey: null,
+      askSearch: false,
     });
     expect(opened[1]).toEqual(opened[0]);
     await vault.lock();

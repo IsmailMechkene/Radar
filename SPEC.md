@@ -33,7 +33,7 @@ TypeScript end to end, one language, one process tree.
 | Packaging | electron-builder (NSIS/dmg/AppImage), GitHub release optional |
 
 Process layout:
-- `main` (Electron main): owns DB, scheduler, alerts, tray. Keeps running when the window is closed (minimize to tray). Starts in two parts: the shell (a small login window, tray, lock IPC) and, after unlock, the app window and everything that needs the database. Lock (toolbar or tray) stops the scheduler and scans, removes the data IPC handlers, closes the database and wipes the key from memory.
+- `main` (Electron main): owns DB, scheduler, alerts, tray. Keeps running when the window is closed (minimize to tray). Starts in two parts: the shell (a small login window, tray, lock IPC) and, after unlock (and, once, the first-launch questions), the app window and everything that needs the database. Lock (toolbar or tray) stops the scheduler and scans, removes the data IPC handlers, closes the database and wipes the key from memory.
 - `renderer` (React): talks to main over typed IPC only. No direct DB access.
 - `core/` (pure TS, no Electron imports): adapters, rules, deadline engine, dedupe. Runs under plain Node so it can also run headless: `node cli.js scan` for an OS scheduler or CI.
 
@@ -64,7 +64,7 @@ radar/
 
 Local only (owner's decision, 2026-12-25): accounts, sync and the Supabase backend were removed. The password only opens the data on this computer; a `session.bin` left by an older version is deleted at start-up, and migration 17 drops what sync added to the database. To move to another computer, copy `radar.db` and `keys.json`.
 
-First-launch questions: before the first scan Radar asks for internships, jobs or both; experience (for jobs); fields; home country; regions; workplace; when you are free and for how long. The answers are settings (`searchMode`, `experience`, `fields`, `homeCountry`, `targetRegions`, `remotePreference`, `availability`), saved together with `onboardedAt`; nothing is scanned until they are given, and all can be changed in Settings.
+First-launch questions: in the login window, right after the first password and recovery key and before the app window opens, Radar asks once for internships, jobs or both; experience (for jobs); fields; home country; regions; workplace; when you are free and for how long. The answers are settings (`searchMode`, `experience`, `fields`, `homeCountry`, `targetRegions`, `remotePreference`, `availability`), saved together with `onboardedAt`; nothing is scanned until they are given, and all can be changed in Settings.
 
 ```
 sources(id, kind, name, url, config_json, enabled, last_ok_at, last_error, consecutive_empty, created_at)

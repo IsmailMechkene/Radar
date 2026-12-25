@@ -170,8 +170,11 @@ export type AuthStatus =
   /** No password yet. `hasPlainData`: an unencrypted database will be encrypted. */
   | { state: 'setup'; hasPlainData: boolean }
   | { state: 'locked' }
-  /** `recoveryKey` is set until the user confirms they saved it (shown once). */
-  | { state: 'unlocked'; recoveryKey: string | null }
+  /**
+   * `recoveryKey` is set until the user confirms they saved it (shown once). `askSearch`: the
+   * search questions were never answered; the app opens once they are.
+   */
+  | { state: 'unlocked'; recoveryKey: string | null; askSearch: boolean }
   /** The data cannot be opened (damaged or missing keys.json). */
   | { state: 'error'; message: string };
 

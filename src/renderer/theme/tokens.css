@@ -154,6 +154,7 @@
   /* One window button (minimize, maximize, close), as wide as the native Windows 11 ones. */
   --caption-width: 46px;
   --lock-form-width: 320px;
+  --lock-form-width-wide: 460px;
   --lock-panel-width: 50%;
   --blur-blob: 52px;
   --drawer-width: 520px;

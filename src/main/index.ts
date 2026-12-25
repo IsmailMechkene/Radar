@@ -92,10 +92,11 @@ const liveNotifications = new Set<Notification>();
 const lifecycle = createLifecycle({
   app,
   createWindow,
-  // The login window until unlocked and the recovery key is saved; then the app window.
+  // The login window until unlocked, the recovery key is saved and the search questions are
+  // answered (once); then the app window.
   windowKind: () => {
     const s = vault?.status();
-    return s?.state === 'unlocked' && !s.recoveryKey ? 'app' : 'lock';
+    return s?.state === 'unlocked' && !s.recoveryKey && !s.askSearch ? 'app' : 'lock';
   },
   lock: {
     available: () => vault?.status().state === 'unlocked',
@@ -465,6 +466,8 @@ function openMatches(alert: MatchAlert): void {
  * toast; otherwise a native notification, which opens the matches when clicked.
  */
 function deliverMatchAlerts(database: Database.Database): { deferred: number } {
+  // Before the search questions there is nothing to match, and no page to show it.
+  if (!searchReady(database)) return { deferred: 0 };
   try {
     const r = dueMatchAlerts(database, new Date());
     if (r.alert) {
@@ -826,7 +829,10 @@ async function startUnlocked(dataKey: Buffer): Promise<void> {
       },
       onRemindersChanged: () => remindersChanged(database),
       onSettingChanged: (key) => settingChanged(database, key),
-      onSearchChanged: () => void searchChanged(database, 'search questions answered'),
+      onSearchChanged: () => {
+        vault?.refresh(); // opens the app window
+        void searchChanged(database, 'search questions answered');
+      },
     });
     session = { database, scan, scheduler, copilot, unregisterIpc };
   } catch (err) {
@@ -892,6 +898,8 @@ function startShell(): void {
     dataDir: app.getPath('userData'),
     open: startUnlocked,
     close: stopUnlocked,
+    // Screenshots use a throwaway profile and show the app itself.
+    askSearch: () => !SHOT_MODE && session !== null && !searchReady(session.database),
     onChange: (status) => {
       refreshTray();
       broadcast(IPC_EVENTS.authChanged, status);

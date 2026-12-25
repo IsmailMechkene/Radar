@@ -2,11 +2,14 @@ import type { AuthStatus } from '../../../shared/ipc';
 
 /** Which screen the lock state calls for; 'app' renders the app itself. */
 export type LockView =
-  'loading' | Exclude<AuthStatus['state'], 'unlocked'> | 'recovery-key' | 'app';
+  'loading' | Exclude<AuthStatus['state'], 'unlocked'> | 'recovery-key' | 'questions' | 'app';
 
 export function lockView(status: AuthStatus | null): LockView {
   if (!status) return 'loading';
-  if (status.state === 'unlocked') return status.recoveryKey ? 'recovery-key' : 'app';
+  if (status.state === 'unlocked') {
+    if (status.recoveryKey) return 'recovery-key';
+    return status.askSearch ? 'questions' : 'app';
+  }
   return status.state;
 }
 

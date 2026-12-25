@@ -10,7 +10,7 @@ export interface WindowLike {
   destroy(): void;
 }
 
-/** The small login window while locked; the full app window once unlocked. */
+/** The small login window while locked (and for the first questions); then the full app window. */
 export type WindowKind = 'lock' | 'app';
 
 export interface CloseEventLike {

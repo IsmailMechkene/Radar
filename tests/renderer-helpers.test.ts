@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { popoverSide } from '../src/renderer/components/lib/popover-side';
 import { clampScore, ringTone } from '../src/renderer/components/lib/ring';
 import { cn } from '../src/renderer/components/lib/cn';
 import {
@@ -125,5 +126,17 @@ describe('settings helpers', () => {
 
   it('joins class names', () => {
     expect(cn('a', false, undefined, 'b', null, '')).toBe('a b');
+  });
+});
+
+describe('popoverSide', () => {
+  const bounds = { top: 42, bottom: 680 };
+  it('opens below when it fits, above when it would run off the window', () => {
+    expect(popoverSide(200, { top: 100, bottom: 126 }, bounds)).toEqual({ up: false, room: 542 });
+    expect(popoverSide(236, { top: 429, bottom: 455 }, bounds)).toEqual({ up: true, room: 375 });
+  });
+  it('takes the larger side when neither fits', () => {
+    expect(popoverSide(900, { top: 300, bottom: 326 }, bounds)).toMatchObject({ up: false });
+    expect(popoverSide(900, { top: 500, bottom: 526 }, bounds)).toMatchObject({ up: true });
   });
 });

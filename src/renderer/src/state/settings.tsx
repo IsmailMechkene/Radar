@@ -27,8 +27,6 @@ interface SettingsContextValue {
   settings: Settings | null;
   loadError: string | null;
   update: UpdateFn;
-  /** Takes settings saved in one go by the main process (first-launch questions). */
-  replace: (s: Settings) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -92,9 +90,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     updateRef.current = update;
   }, [update]);
 
-  const value = useMemo(
-    () => ({ settings, loadError, update, replace: setSettings }),
-    [settings, loadError, update],
-  );
+  const value = useMemo(() => ({ settings, loadError, update }), [settings, loadError, update]);
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }

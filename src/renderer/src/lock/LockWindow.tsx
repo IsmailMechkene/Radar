@@ -3,10 +3,11 @@ import type { AuthStatus } from '../../../shared/ipc';
 import { cleanIpcError } from '../lib/settings-helpers';
 import { rememberedTheme, useAppliedTheme } from '../state/theme';
 import { LockErrorScreen, RecoveryKeyScreen, SetupScreen, UnlockScreen } from './LockScreens';
+import { SearchQuestions } from './SearchScreens';
 
 /**
- * The login window (?window=lock): first-run setup, the recovery key, unlock and forgot password.
- * Once unlocked and the key is saved, main replaces this window with the app window.
+ * The login window (?window=lock): first-run setup, the recovery key, unlock, forgot password,
+ * and once the search questions. After that main replaces this window with the app window.
  */
 export function LockWindow() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -39,6 +40,7 @@ export function LockWindow() {
       if (status.recoveryKey) {
         return <RecoveryKeyScreen recoveryKey={status.recoveryKey} onDone={done} />;
       }
+      if (status.askSearch) return <SearchQuestions />;
   }
   // Loading, or unlocked: the app window is about to replace this one.
   return <div className="h-full w-full bg-bg" />;

@@ -1,7 +1,16 @@
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Icon } from './Icon';
 import { cn } from './lib/cn';
+import { popoverSide } from './lib/popover-side';
 
 interface PopoverProps {
   open: boolean;
@@ -13,14 +22,41 @@ interface PopoverProps {
 }
 
 /**
- * Glass popover anchored below its relative parent. Closes on outside click and Escape.
+ * Glass popover anchored to its relative parent: below it, or above when it would run off the
+ * bottom of the window. Closes on outside click and Escape. Long lists limit themselves to
+ * `--popover-room`, the space there is on that side.
  * Scale 0.96 -> 1 with a fade (design: spring 400 / 32, approximated with an overshoot curve).
  */
-export function Popover({ open, onClose, children, align = 'start', className }: PopoverProps) {
+export function Popover({ open, ...panel }: PopoverProps) {
+  return open ? <PopoverPanel {...panel} /> : null;
+}
+
+function PopoverPanel({
+  onClose,
+  children,
+  align = 'start',
+  className,
+}: Omit<PopoverProps, 'open'>) {
   const ref = useRef<HTMLDivElement>(null);
+  const [side, setSide] = useState<{ up: boolean; room: number } | null>(null);
+
+  // Measured before the first paint, so it never shows on the wrong side. Laid out above first:
+  // below, it could bring up a scrollbar that moves the anchor while it is measured.
+  const up = side?.up ?? true;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const anchor = el?.parentElement;
+    if (!el || !anchor) return;
+    const area = anchor.closest('main')?.getBoundingClientRect();
+    setSide(
+      popoverSide(el.offsetHeight, anchor.getBoundingClientRect(), {
+        top: Math.max(0, area?.top ?? 0),
+        bottom: Math.min(window.innerHeight, area?.bottom ?? window.innerHeight),
+      }),
+    );
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
     const onDown = (e: MouseEvent) => {
       const parent = ref.current?.parentElement;
       if (parent && !parent.contains(e.target as Node)) onClose();
@@ -37,16 +73,24 @@ export function Popover({ open, onClose, children, align = 'start', className }:
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey, true);
     };
-  }, [open, onClose]);
+  }, [onClose]);
 
-  if (!open) return null;
   return (
     <div
       ref={ref}
+      style={side ? ({ '--popover-room': `${side.room}px` } as CSSProperties) : undefined}
       className={cn(
-        'absolute top-full z-30 mt-1 rounded-xl bg-glass backdrop-glass hairline border-glass-border p-1.25 shadow-pop',
+        'absolute z-30 rounded-xl bg-glass backdrop-glass hairline border-glass-border p-1.25 shadow-pop',
         'animate-pop-in',
-        align === 'end' ? 'right-0 origin-top-right' : 'left-0 origin-top-left',
+        up ? 'bottom-full mb-1' : 'top-full mt-1',
+        align === 'end' ? 'right-0' : 'left-0',
+        align === 'end'
+          ? up
+            ? 'origin-bottom-right'
+            : 'origin-top-right'
+          : up
+            ? 'origin-bottom-left'
+            : 'origin-top-left',
         className,
       )}
     >

@@ -3,7 +3,8 @@ import type { AuthStatus } from '../../../shared/ipc';
 import { lockView } from '../lib/lock';
 
 /**
- * The app window renders the app only while Radar is unlocked and the recovery key is saved.
+ * The app window renders the app only while Radar is unlocked, the recovery key is saved and the
+ * search questions are answered.
  * Main swaps this window for the login window on lock; until it closes, nothing is shown, and the
  * whole app (providers included) is unmounted so no page keeps data in memory.
  */

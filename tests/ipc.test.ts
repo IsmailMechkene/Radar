@@ -99,6 +99,7 @@ describe('IPC handlers', () => {
     const status = (): AuthStatus => ({
       state: 'unlocked',
       recoveryKey: null,
+      askSearch: false,
     });
     const flow = async () => status();
     registerShellHandlers({
@@ -164,6 +165,7 @@ describe('IPC handlers', () => {
     expect(await invoke(SHELL_CHANNELS.authUnlock, { password: 'correct horse' })).toMatchObject({
       state: 'unlocked',
       recoveryKey: null,
+      askSearch: false,
     });
     expect(unlockCalls).toEqual(['correct horse']);
     await expect(invoke(SHELL_CHANNELS.authUnlock, { password: '' })).rejects.toThrow(

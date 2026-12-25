@@ -167,7 +167,7 @@ over 250 ms), and switching postings with the drawer open swaps the content in p
 - **Content:** scrolls under the toolbar; padding 28 px top, 32 px sides, 48 px bottom (`px-8 pt-7 pb-12`).
 - **Settings column:** 680 px centered (`--content-max-settings`). Group gap 22 px. The **Job search APIs** group (after Profile) has one row per service (Adzuna: blue tile, `search`; France Travail: indigo tile, `key-round`): a Set (green) / Not set (gray) `Badge`, then two `sm` fields, the second shown as dots.
 - **Drawer:** 520 px at ≥ 1200 px window width, 440 px below (`--drawer-width`, `--drawer-width-narrow`); starts below the toolbar.
-- **Popover:** 240 px wide by default (`--popover-width`), 4 px below its anchor.
+- **Popover:** 240 px wide by default (`--popover-width`), 4 px below its anchor, or above it when it would run off the bottom of the window (`lib/popover-side.ts`); a `Select` list gets shorter when neither side has room.
 - **Toast:** centered at the bottom of the content column, 24 px up.
 
 ## 6. Components
@@ -301,7 +301,7 @@ Opt-in AI reviews (`src/renderer/src/pages/copilot/`, rules in `lib/copilot.ts`)
 
 ### First launch and Settings > Search
 
-`src/renderer/src/onboarding/OnboardingGate.tsx`, before the app shows anything else. Step 1: "What are you looking for?", three large choice cards (Internships, Jobs, Both). Step 2: the details (`SearchFields.tsx`, shared with Settings): fields and regions as `ChoiceChip`s, home country `Select`, experience and workplace `SegmentedControl`s, when you are free as month `Select`s; **Start searching** (primary). Settings > Search shows the same controls as rows.
+`src/renderer/src/lock/SearchScreens.tsx`, in the login window (see "Lock screens") after the password and the recovery key, once: the app window opens when the questions are answered, and they never come back. Three steps in a wider form column (`--lock-form-width-wide` 460 px), each fitting without scrolling at the default size, with **Back** above the title from the second one: "What are you looking for?" (three full-width choice cards: 40 px `accent-soft` tile, label, description, chevron); "What and where?" (fields and regions as `ChoiceChip`s, home country `Select`); "How and when?" (experience and workplace `SegmentedControl`s, when you are free as month `Select`s) with **Start searching**. The rows are `SearchFields.tsx`, shared with Settings > Search, which shows all of them and saves each change.
 
 ### Advanced rules (Settings > Advanced)
 
@@ -319,7 +319,7 @@ Design reference: `Radar Sign in Window.dc.html` (the user's design file), built
 
 **Login window.** While locked, Radar shows a login window of its own instead of the app window:
 1080 × 680, centred, resizable down to 900 × 600, on `--bg`. Unlocking (once the recovery key is
-saved) replaces it with the app window, maximized; Lock replaces the app window with a new login
+saved and the first-launch questions are answered) replaces it with the app window, maximized; Lock replaces the app window with a new login
 window. The new window appears before the old one closes, so there is no gap. Locking from the tray
 while the window is hidden just closes it; **Open** then shows the login window. The app window
 mounts the app (providers included) only while unlocked, so locking unmounts every page.
