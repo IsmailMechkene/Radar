@@ -9,7 +9,8 @@ directories:
   output: release
   buildResources: resources
 
-# Only what runs: the built app, the seeds it reads and its icons. The renderer's libraries are
+# Only what runs: the built app, the seeds it reads and its icons. seeds/sources.json holds public
+# sources only; the owner's own list lives in <userData>/private-sources.json and is never packed. The renderer's libraries are
 # bundled into out/, so they are devDependencies and stay out of node_modules here.
 files:
   - out/**
@@ -61,4 +62,11 @@ nsis:
   deleteAppDataOnUninstall: false # the encrypted data and backups stay
   include: resources/installer.nsh
 
-publish: null
+# Automatic updates: electron-builder writes latest.yml (and the installer's .blockmap) for this
+# feed, and app-update.yml into the app. The release workflow uploads all three to the GitHub release;
+# `npm run dist` never publishes by itself (--publish never).
+publish:
+  provider: github
+  owner: IsmailMechkene
+  repo: Radar
+  releaseType: release

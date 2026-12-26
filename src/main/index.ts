@@ -14,6 +14,7 @@ import {
   Tray,
   type BrowserWindowConstructorOptions,
 } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncReminders } from '../core/reminders/store';
@@ -58,6 +59,7 @@ import { createPasses, type Passes } from './passes';
 import { relinkPipeline } from '../core/db/pipeline';
 import { prepareEncryptedDatabase } from '../core/vault/encrypt';
 import { applyAutostart, createLifecycle, type Replaces, type WindowKind } from './lifecycle';
+import { createUpdates, type Updates } from './updater';
 import { createScanService, type ScanService } from './scan';
 import { createScheduler, type Scheduler } from './scheduler';
 import { checkPage, watchPages } from '../core/watch/pages';
@@ -97,6 +99,7 @@ const windowInfo = (): WindowInfo => ({
 let tray: Tray | null = null;
 // Notifications are kept referenced until closed, or their click handler can be collected.
 const liveNotifications = new Set<Notification>();
+let updates: Updates | null = null;
 
 const lifecycle = createLifecycle({
   app,
@@ -275,8 +278,42 @@ function createTray(): void {
   }
   tray = new Tray(icon);
   tray.setToolTip('Radar');
-  tray.setContextMenu(Menu.buildFromTemplate(lifecycle.trayMenuTemplate()));
+  tray.setContextMenu(trayMenu());
   tray.on('click', () => lifecycle.showWindow());
+}
+
+/** Tray menu; a downloaded update adds "Restart to update" at the top. */
+function trayMenu(): Menu {
+  const version = updates?.ready();
+  return Menu.buildFromTemplate([
+    ...(version
+      ? [
+          { label: `Restart to update to ${version}`, click: () => updates?.install() },
+          { type: 'separator' as const },
+        ]
+      : []),
+    ...lifecycle.trayMenuTemplate(),
+  ]);
+}
+
+/** An update is downloaded: tray item, and a notification that restarts into it when clicked. */
+function showUpdateReady(version: string): void {
+  refreshTray();
+  if (!Notification.isSupported()) {
+    console.warn(`[radar] notifications unsupported; update ${version} waits in the tray menu`);
+    return;
+  }
+  const n = new Notification({
+    title: `Radar ${version} is ready`,
+    body: 'It installs when you quit Radar. Click to restart now.',
+  });
+  liveNotifications.add(n);
+  n.on('click', () => {
+    liveNotifications.delete(n);
+    updates?.install();
+  });
+  n.on('close', () => liveNotifications.delete(n));
+  n.show();
 }
 
 /** Sends an event to every window (scan progress, scan finished). */
@@ -900,7 +937,7 @@ function removeAccountSession(dataDir: string): void {
 }
 
 function refreshTray(): void {
-  tray?.setContextMenu(Menu.buildFromTemplate(lifecycle.trayMenuTemplate()));
+  tray?.setContextMenu(trayMenu());
 }
 
 /** The app without its data: window, tray, menu and the lock screen's IPC. */
@@ -963,6 +1000,11 @@ function startShell(): void {
   createTray();
   lifecycle.showWindow();
   app.on('activate', () => lifecycle.showWindow());
+  // Installed Windows builds update themselves from GitHub Releases; development never does.
+  if (app.isPackaged && process.platform === 'win32') {
+    updates = createUpdates({ updater: autoUpdater, onReady: showUpdateReady, log: console });
+    updates.start();
+  }
   powerMonitor.on('resume', () => {
     void session?.scheduler.tick('resume');
   });

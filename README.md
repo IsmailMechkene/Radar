@@ -6,8 +6,8 @@
 
 **Find internships abroad that are open to you.**
 
-Radar reads about 720 company job boards and feeds, drops what does not fit you, and explains the
-score of everything it keeps, including whether you could work there.
+Radar reads open job feeds, job search APIs and the company boards you pick, drops what does not
+fit you, and explains the score of everything it keeps, including whether you could work there.
 
 [**Download for Windows**](https://github.com/IsmailMechkene/Radar/releases/latest) · [Guide](docs/guide.md) · [Report a problem](https://github.com/IsmailMechkene/Radar/issues)
 
@@ -57,8 +57,9 @@ Rules page with a live preview of your own list.
 4. Answer the questions and let the first scan run. It takes several minutes; results appear as they
    come in.
 
-Closing the window keeps Radar in the tray. To update, quit it there and run the newer installer;
-your data stays. Uninstalling keeps your data too: delete `%APPDATA%\radar` to remove it.
+Closing the window keeps Radar in the tray. From 0.1.2 on, Radar updates itself: a new version
+downloads in the background and installs when you quit Radar, or right away from the notification or
+the tray menu. Your data stays. Uninstalling keeps your data too: delete `%APPDATA%\radar` to remove it.
 
 ## Good to know
 

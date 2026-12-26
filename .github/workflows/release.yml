@@ -38,5 +38,7 @@ jobs:
         run: |
           cd release
           sha256sum Radar-Setup-*.exe > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" Radar-Setup-*.exe SHA256SUMS.txt \
+          # latest.yml and the .blockmap are what installed copies read to update themselves.
+          test -f latest.yml
+          gh release create "$GITHUB_REF_NAME" Radar-Setup-*.exe Radar-Setup-*.exe.blockmap latest.yml SHA256SUMS.txt \
             --title "Radar ${GITHUB_REF_NAME#v}" --notes-file "../docs/releases/$GITHUB_REF_NAME.md"

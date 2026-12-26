@@ -5,7 +5,27 @@ import { closeSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ALLOWED = new Set(['out', 'seeds', 'resources', 'node_modules', 'package.json']);
-const ALLOWED_MODULES = new Set(['better-sqlite3-multiple-ciphers', 'zod']);
+const ALLOWED_MODULES = new Set([
+  'better-sqlite3-multiple-ciphers',
+  'zod',
+  // electron-updater and what it requires at run time (npm ls --omit=dev --all).
+  'electron-updater',
+  'argparse',
+  'builder-util-runtime',
+  'debug',
+  'fs-extra',
+  'graceful-fs',
+  'js-yaml',
+  'jsonfile',
+  'lazy-val',
+  'lodash.escaperegexp',
+  'lodash.isequal',
+  'ms',
+  'sax',
+  'semver',
+  'tiny-typed-emitter',
+  'universalify',
+]);
 
 /** The file tree at the start of an asar: sizes in 16 bytes, then JSON. */
 function readTree(path) {
