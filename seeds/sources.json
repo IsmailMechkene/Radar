@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "name": "InternRadar",
+      "kind": "internradar",
+      "access_method": "api",
+      "url": "https://internradar.eu",
+      "tos_note": "Open file of student tech roles in Europe (internradar.eu/open-roles.json), MIT licensed, rebuilt nightly; robots.txt allows everything. Credited in each posting. Checked live 2026-12-25: 1037 roles, 816 internships.",
+      "config": {},
+      "status": "active"
+    },
+    {
+      "name": "Himalayas",
+      "kind": "himalayas",
+      "access_method": "api",
+      "url": "https://himalayas.app",
+      "tos_note": "Free public API, no key (himalayas.app/api); asks for a visible credit and that applications go through its link, which Radar does. robots.txt allows /jobs/api. Remote roles open to your country. Checked live 2026-12-25: 34 internships open to Tunisia.",
+      "config": {},
+      "status": "active"
+    },
+    {
+      "name": "Cohere",
+      "kind": "ashby",
+      "access_method": "api",
+      "url": "https://jobs.ashbyhq.com/cohere",
+      "tos_note": "Ashby public Job Postings API, no key: \"If you host your own careers page, you can use this data to populate it.\" Board found on cohere.com/careers (source spike 2026-10-16).",
+      "config": {
+        "board": "cohere",
+        "org": "Cohere"
+      },
+      "status": "active"
+    },
+    {
+      "name": "DeepL",
+      "kind": "ashby",
+      "access_method": "api",
+      "url": "https://jobs.ashbyhq.com/DeepL",
+      "tos_note": "Ashby public Job Postings API, no key. Board found on jobs.deepl.com (source spike 2026-10-16).",
+      "config": {
+        "board": "DeepL",
+        "org": "DeepL"
+      },
+      "status": "active"
+    },
+    {
+      "name": "Mistral AI",
+      "kind": "ashby",
+      "access_method": "api",
+      "url": "https://jobs.ashbyhq.com/mistral.ai",
+      "tos_note": "Ashby public Job Postings API, no key. Board found on mistral.ai/careers (source spike 2026-10-16).",
+      "config": {
+        "board": "mistral.ai",
+        "org": "Mistral AI"
+      },
+      "status": "active"
+    },
+    {
+      "name": "Photoroom",
+      "kind": "ashby",
+      "access_method": "api",
+      "url": "https://jobs.ashbyhq.com/photoroom",
+      "tos_note": "Ashby public Job Postings API, no key. Board linked from photoroom.com (source spike 2026-10-16).",
+      "config": {
+        "board": "photoroom",
+        "org": "Photoroom"
+      },
+      "status": "active"
+    },
+    {
+      "name": "Weaviate",
+      "kind": "ashby",
+      "access_method": "api",
+      "url": "https://jobs.ashbyhq.com/weaviate",
+      "tos_note": "Ashby public Job Postings API, no key. weaviate.io/company/careers embeds the Ashby board (source spike 2026-10-16).",
+      "config": {
+        "board": "weaviate",
+        "org": "Weaviate"
+      },
+      "status": "active"
+    },
+    {
+      "name": "Arbeitnow internships",
+      "kind": "arbeitnow",
+      "access_method": "api",
+      "url": "https://www.arbeitnow.com",
+      "tos_note": "\"This is a free public API for jobs, please do not abuse. I would appreciate linking back to the site.\" No key; robots.txt allows all. Link back: this URL.",
+      "config": {
+        "jobTypes": ["internship", "praktikum", "werkstudent", "working student", "entry"],
+        "maxPages": 1
+      },
+      "status": "active",
+      "note": "Germany-heavy. Add \"visaSponsorship\": true to keep only jobs with visa sponsorship."
+    },
+    {
+      "name": "InstaDeep",
+      "kind": "careers_page",
+      "access_method": "public_html",
+      "url": "https://www.instadeep.com/careers/",
+      "tos_note": "Own WordPress site; robots.txt allows crawling with Crawl-delay: 3 (source spike 2026-10-16).",
+      "config": {},
+      "status": "pending",
+      "note": "No ATS detected: job pages at instadeep.com/job-offer/<id>, list loaded by script, no job route in /wp-json/. Needs the careers-page adapter (SPEC 5.5)."
+    },
+    {
+      "name": "Entrelacs",
+      "kind": "careers_page",
+      "access_method": "public_html",
+      "url": null,
+      "tos_note": "Not checked: no careers page found yet.",
+      "config": {},
+      "status": "pending",
+      "note": "ATS unknown. Only an archived University of Amsterdam listing for Entrelacs SAS (French LLM startup) was found. Find the careers page before adding an adapter."
+    },
+    {
+      "name": "Datadog",
+      "kind": "greenhouse",
+      "access_method": "api",
+      "url": "https://job-boards.greenhouse.io/datadog",
+      "tos_note": "Greenhouse Job Board API, no key: \"Job Board data is publicly available, so authentication is not required for any GET endpoints.\" Checked live 2026-10-19: 429 jobs, 8 internships.",
+      "config": {
+        "board": "datadog",
+        "org": "Datadog"
+      },
+      "status": "active"
+    },
+    {
+      "name": "Palantir",
+      "kind": "lever",
+      "access_method": "api",
+      "url": "https://jobs.lever.co/palantir",
+      "tos_note": "Lever postings API, no key (published postings are public); robots.txt Crawl-delay 1 is honored. Checked live 2026-10-19: 306 jobs, 41 internships.",
+      "config": {
+        "site": "palantir",
+        "org": "Palantir"
+      },
+      "status": "active"
+    },
+    {
+      "name": "bunq",
+      "kind": "recruitee",
+      "access_method": "api",
+      "url": "https://bunq.recruitee.com/",
+      "tos_note": "Recruitee Careers Site API (GET /api/offers/, no token in its spec); robots.txt allows /api/. Checked live 2026-10-19: 23 jobs, 5 internships.",
+      "config": {
+        "board": "bunq",
+        "org": "bunq"
+      },
+      "status": "active"
+    },
+    {
+      "name": "Adzuna internship searches",
+      "kind": "adzuna",
+      "access_method": "api",
+      "url": "https://www.adzuna.com",
+      "tos_note": "Adzuna API with your own free key (developer.adzuna.com; Settings > Job search APIs). Terms allow \"Personal and academic research\" and ask to \"acknowledge Adzuna as the source\": postings link to adzuna. Its robots.txt disallows crawlers; a keyed API call is not crawling. Free quota: 25 calls a minute, 250 a day, 1000 a week, 2500 a month; Radar makes one call per search, at most once a day. Not checked live (no key at the time).",
+      "config": {
+        "searches": [
+          {
+            "country": "fr",
+            "what": "stage intelligence artificielle"
+          },
+          {
+            "country": "fr",
+            "what": "stage machine learning"
+          },
+          {
+            "country": "fr",
+            "what": "stage data scientist"
+          },
+          {
+            "country": "fr",
+            "what": "stage développeur"
+          },
+          {
+            "country": "fr",
+            "what": "stage devops"
+          },
+          {
+            "country": "fr",
+            "what": "stage ingénieur logiciel"
+          },
+          {
+            "country": "de",
+            "what": "praktikum machine learning"
+          },
+          {
+            "country": "de",
+            "what": "internship software engineer"
+          },
+          {
+            "country": "de",
+            "what": "praktikum softwareentwicklung"
+          },
+          {
+            "country": "nl",
+            "what": "internship machine learning"
+          },
+          {
+            "country": "nl",
+            "what": "stage software engineer"
+          },
+          {
+            "country": "gb",
+            "what": "machine learning intern"
+          },
+          {
+            "country": "gb",
+            "what": "software engineering intern"
+          },
+          {
+            "country": "be",
+            "what": "stage data"
+          },
+          {
+            "country": "ch",
+            "what": "internship machine learning"
+          },
+          {
+            "country": "ch",
+            "what": "stage informatique"
+          }
+        ],
+        "maxDaysOld": 30,
+        "resultsPerPage": 50
+      },
+      "status": "active",
+      "note": "Not scanned until your Adzuna key is in Settings. Descriptions are short snippets, so skills are scored on little text."
+    },
+    {
+      "name": "France Travail stage searches",
+      "kind": "france_travail",
+      "access_method": "api",
+      "url": "https://www.francetravail.fr",
+      "tos_note": "France Travail API Offres d'emploi v2 with your own free application (francetravail.io; Settings > Job search APIs), OAuth client credentials, scope api_offresdemploiv2 o2dsoffre. The API host's robots.txt disallows crawlers; a keyed API call is not crawling. One call per search, at most twice a day. Not checked live (no application at the time).",
+      "config": {
+        "searches": [
+          {
+            "motsCles": "stage intelligence artificielle"
+          },
+          {
+            "motsCles": "stage machine learning"
+          },
+          {
+            "motsCles": "stage data scientist"
+          },
+          {
+            "motsCles": "stagiaire développeur"
+          },
+          {
+            "motsCles": "stage devops"
+          },
+          {
+            "motsCles": "stage ingénieur informatique"
+          }
+        ],
+        "publieeDepuis": 31
+      },
+      "status": "active",
+      "note": "Not scanned until your France Travail application is in Settings. Internships are a small part of what France Travail lists."
+    }
+  ]
+}

@@ -40,7 +40,7 @@ import {
   seedDefaultSettings,
   systemTimeZone,
 } from '../core/settings/store';
-import { parseSeedSources } from '../core/sources/seeds';
+import { loadSeedFiles, PRIVATE_SEEDS_FILE } from '../core/sources/seeds';
 import { syncSeedSources } from '../core/sources/sync';
 import { IPC_EVENTS, type WindowInfo } from '../shared/ipc';
 import {
@@ -398,16 +398,22 @@ function rescoreQuietly(
   );
 }
 
-/** Loads seeds/sources.json into the database. A broken file is reported, never fatal. */
+/**
+ * Loads seeds/sources.json and the private sources file into the database. A broken file is
+ * reported and nothing is synced, never fatal.
+ */
 function syncSeeds(database: Database.Database): void {
   try {
-    const raw = JSON.parse(readFileSync(join(app.getAppPath(), 'seeds', 'sources.json'), 'utf8'));
-    const r = syncSeedSources(database, parseSeedSources(raw), new Date());
+    const seeds = loadSeedFiles(
+      join(app.getAppPath(), 'seeds', 'sources.json'),
+      join(app.getPath('userData'), PRIVATE_SEEDS_FILE),
+    );
+    const r = syncSeedSources(database, seeds, new Date());
     console.log(
       `[radar] sources synced from seeds: ${r.inserted} new, ${r.updated} updated, ${r.retired} turned off`,
     );
   } catch (err) {
-    console.error('[radar] could not sync seeds/sources.json:', err);
+    console.error('[radar] could not sync the seed sources:', err);
   }
 }
 

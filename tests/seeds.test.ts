@@ -1,7 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findSeedSource, parseSeedSources, seedSourcesFileSchema } from '../src/core/sources/seeds';
+import {
+  findSeedSource,
+  loadSeedFiles,
+  mergeSeedSources,
+  parseSeedSources,
+  seedSourcesFileSchema,
+} from '../src/core/sources/seeds';
 
 const raw = JSON.parse(readFileSync(join(__dirname, '../seeds/sources.json'), 'utf8')) as {
   version: 1;
@@ -12,9 +19,10 @@ describe('seeds/sources.json', () => {
   const sources = parseSeedSources(raw);
 
   it('is valid: every active source has an adapter and a valid config', () => {
-    // parseSeedSources validated each config against its adapter; these were checked live.
+    // parseSeedSources validated each config against its adapter; these were checked live. The
+    // shipped file only holds public sources; the owner's boards are in the private file.
     const active = sources.filter((s) => s.status === 'active');
-    expect(active.length).toBeGreaterThan(600);
+    expect(active.length).toBeLessThan(30);
     expect(new Set(active.map((s) => s.kind))).toEqual(
       new Set([
         'adzuna',
@@ -72,5 +80,40 @@ describe('seeds/sources.json', () => {
     expect(bad([{ ...cohere, kind: 'remotive' }])).toBe(false);
     expect(bad([{ ...cohere, config: { board: 'cohere' } }])).toBe(false); // missing org
     expect(bad([{ ...cohere, kind: 'remotive', status: 'pending' }])).toBe(true); // pending: no adapter needed
+  });
+});
+
+describe('private seed sources', () => {
+  const shipped = parseSeedSources(raw);
+  const cohere = raw.sources.find((s) => s['name'] === 'Cohere')!;
+  const own = parseSeedSources({
+    version: 1,
+    sources: [
+      { ...cohere, name: 'cohere', note: 'mine' }, // same name, other case: replaces the shipped one
+      { ...cohere, name: 'Example Labs', config: { board: 'examplelabs', org: 'Example Labs' } },
+    ],
+  });
+
+  it('adds private sources and lets them replace shipped ones by name', () => {
+    const merged = mergeSeedSources(shipped, own);
+    expect(merged).toHaveLength(shipped.length + 1);
+    expect(findSeedSource(merged, 'Cohere')?.note).toBe('mine');
+    expect(findSeedSource(merged, 'Example Labs')).toBeTruthy();
+  });
+
+  it('reads the private file when it exists and refuses a broken one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'radar-seeds-'));
+    try {
+      const shippedPath = join(__dirname, '../seeds/sources.json');
+      const privatePath = join(dir, 'private-sources.json');
+      expect(loadSeedFiles(shippedPath, privatePath)).toHaveLength(shipped.length);
+      writeFileSync(privatePath, JSON.stringify({ version: 1, sources: own }));
+      expect(loadSeedFiles(shippedPath, privatePath)).toHaveLength(shipped.length + 1);
+      // Syncing without the private sources would turn them all off: a broken file stops it.
+      writeFileSync(privatePath, '{"version": 1, "sources": [{"name": ""}]}');
+      expect(() => loadSeedFiles(shippedPath, privatePath)).toThrow(/not a valid sources file/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

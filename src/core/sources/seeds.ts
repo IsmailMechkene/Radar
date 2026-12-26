@@ -1,4 +1,5 @@
-// Seed sources (seeds/sources.json): validated here, loaded into the database in a later step.
+// Seed sources (seeds/sources.json plus the private file): validated here, synced by sync.ts.
+import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { getAdapter } from '../adapters/registry';
 import { accessMethodSchema } from '../db/schemas';
@@ -69,6 +70,37 @@ export const seedSourcesFileSchema = z
 
 export function parseSeedSources(raw: unknown): SeedSource[] {
   return seedSourcesFileSchema.parse(raw).sources;
+}
+
+/**
+ * The owner's own seed sources, in the user's data folder (next to radar.db). Never in git or the
+ * installer: the shipped seeds/sources.json only holds public sources.
+ */
+export const PRIVATE_SEEDS_FILE = 'private-sources.json';
+
+/** Shipped seeds plus private ones; a private source replaces a shipped one with the same name. */
+export function mergeSeedSources(
+  shipped: readonly SeedSource[],
+  own: readonly SeedSource[],
+): SeedSource[] {
+  const names = new Set(own.map((s) => s.name.toLowerCase()));
+  return [...shipped.filter((s) => !names.has(s.name.toLowerCase())), ...own];
+}
+
+/**
+ * Reads the shipped seeds and, when it exists, the private file. Throws when either is broken:
+ * syncing without the private sources would turn them all off and close their postings.
+ */
+export function loadSeedFiles(shippedPath: string, privatePath: string): SeedSource[] {
+  const shipped = parseSeedSources(JSON.parse(readFileSync(shippedPath, 'utf8')));
+  if (!existsSync(privatePath)) return shipped;
+  let own: SeedSource[];
+  try {
+    own = parseSeedSources(JSON.parse(readFileSync(privatePath, 'utf8')));
+  } catch (err) {
+    throw new Error(`${privatePath} is not a valid sources file`, { cause: err });
+  }
+  return mergeSeedSources(shipped, own);
 }
 
 export function findSeedSource(

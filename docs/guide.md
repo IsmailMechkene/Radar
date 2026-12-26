@@ -35,11 +35,16 @@ database.
 
 ## Sources and scanning
 
-Configured sources live in [seeds/sources.json](../seeds/sources.json): about 700 company boards on
-Greenhouse, Ashby, Lever and Recruitee, from startups to big tech, each checked live and picked
-because it lists internships or several jobs in Europe; **InternRadar** (student tech roles in 16
-European countries, an open file rebuilt nightly); **Himalayas** (remote roles open to the country
-you live in); and Arbeitnow. Research notes: [docs/source-spike.md](source-spike.md).
+Radar comes with the sources in [seeds/sources.json](../seeds/sources.json): **InternRadar** (student
+tech roles in 16 European countries, an open file rebuilt nightly); **Himalayas** (remote roles open
+to the country you live in); Arbeitnow; the Adzuna and France Travail searches (with your own keys);
+and a few company boards on Greenhouse, Ashby, Lever and Recruitee. Add the companies you care about
+on the **Sources** page. Research notes: [docs/source-spike.md](source-spike.md).
+
+To keep a long list of boards of your own, put it in `%APPDATA%\radar\private-sources.json`, in the
+same format as `seeds/sources.json`. Radar adds it at every start (a source with the same name as a
+shipped one replaces it), and it never leaves your computer. If the file is broken, Radar keeps the
+sources it already has and logs why.
 
 The platforms are read side by side, one request a second each, so a full scan takes several minutes in
 the background. A board that had nothing for you is read once a day instead of at every scan.

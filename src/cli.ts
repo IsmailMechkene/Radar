@@ -5,7 +5,7 @@
 // The database is encrypted: every command that reads it needs the password (or recovery key).
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { getAdapter } from './core/adapters/registry';
 import type { AdapterResult, RawItem } from './core/adapters/types';
@@ -39,7 +39,12 @@ import {
   seedDefaultSettings,
   systemTimeZone,
 } from './core/settings/store';
-import { findSeedSource, parseSeedSources, type SeedSource } from './core/sources/seeds';
+import {
+  findSeedSource,
+  loadSeedFiles,
+  PRIVATE_SEEDS_FILE,
+  type SeedSource,
+} from './core/sources/seeds';
 import { syncSeedSources } from './core/sources/sync';
 import { zonedToUtc } from './core/time';
 
@@ -58,7 +63,7 @@ const USAGE = `Usage:
   --now      2026-10-19T09:00 (your Settings time zone) or a full ISO time with Z or an offset
   --db       database file (default: the app's own, e.g. %APPDATA%\\radar\\radar.db)
   --dry      fetch and print only; nothing is written to the database
-  --source   a source name from seeds/sources.json (repeatable without --dry)
+  --source   a source name from seeds/sources.json or private-sources.json (repeatable without --dry)
   --json     with --dry: print normalized items as JSON (without the raw payload)
   --limit    with --dry: print at most n items (default 50; all are still fetched and counted)
 
@@ -120,9 +125,12 @@ function envSourceKeys(env: NodeJS.ProcessEnv): SourceKeys {
   };
 }
 
+/** seeds/sources.json plus the private sources file in the app's data folder. */
 function loadSeeds(): SeedSource[] {
-  const file = resolve(process.cwd(), 'seeds', 'sources.json');
-  return parseSeedSources(JSON.parse(readFileSync(file, 'utf8')));
+  return loadSeedFiles(
+    resolve(process.cwd(), 'seeds', 'sources.json'),
+    join(defaultDataDir(process.platform, process.env, homedir()), PRIVATE_SEEDS_FILE),
+  );
 }
 
 function line(item: RawItem): string {
