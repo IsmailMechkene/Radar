@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -8,9 +9,11 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { cn } from './lib/cn';
 import { popoverSide } from './lib/popover-side';
+import { OverlayContext } from './Overlay';
 
 interface PopoverProps {
   open: boolean;
@@ -21,10 +24,26 @@ interface PopoverProps {
   className?: string;
 }
 
+/** Gap between the anchor and the popover (DESIGN.md: 4 px). */
+const GAP = 4;
+
+interface Placement {
+  up: boolean;
+  room: number;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  width: number;
+  theme: string | null;
+}
+
 /**
- * Glass popover anchored to its relative parent: below it, or above when it would run off the
+ * Glass popover anchored to its parent element: below it, or above when it would run off the
  * bottom of the window. Closes on outside click and Escape. Long lists limit themselves to
- * `--popover-room`, the space there is on that side.
+ * `--popover-room`, the space there is on that side; `--anchor-width` is the anchor's width.
+ * The panel is rendered in the window overlay host with fixed positioning, so a parent that clips
+ * (overflow, `content-visibility` on table rows, a scrolling drawer) never cuts it off.
  * Scale 0.96 -> 1 with a fade (design: spring 400 / 32, approximated with an overshoot curve).
  */
 export function Popover({ open, ...panel }: PopoverProps) {
@@ -37,29 +56,57 @@ function PopoverPanel({
   align = 'start',
   className,
 }: Omit<PopoverProps, 'open'>) {
+  const { window: host } = useContext(OverlayContext);
+  const markerRef = useRef<HTMLSpanElement>(null);
   const ref = useRef<HTMLDivElement>(null);
-  const [side, setSide] = useState<{ up: boolean; room: number } | null>(null);
+  const [place, setPlace] = useState<Placement | null>(null);
 
-  // Measured before the first paint, so it never shows on the wrong side. Laid out above first:
-  // below, it could bring up a scrollbar that moves the anchor while it is measured.
-  const up = side?.up ?? true;
+  // Measured before the first paint, so it never shows on the wrong side. The side is chosen once;
+  // scrolling and resizing only move the panel with its anchor.
   useLayoutEffect(() => {
+    const anchor = markerRef.current?.parentElement;
     const el = ref.current;
-    const anchor = el?.parentElement;
-    if (!el || !anchor) return;
+    if (!anchor || !el) return;
+    const height = el.offsetHeight;
+    // A theme pinned on a part of the page (Components gallery) must follow the panel out of it.
+    const pinned = anchor.closest('[data-theme]');
+    const theme =
+      pinned && pinned !== document.documentElement ? pinned.getAttribute('data-theme') : null;
     const area = anchor.closest('main')?.getBoundingClientRect();
-    setSide(
-      popoverSide(el.offsetHeight, anchor.getBoundingClientRect(), {
-        top: Math.max(0, area?.top ?? 0),
-        bottom: Math.min(window.innerHeight, area?.bottom ?? window.innerHeight),
-      }),
-    );
+    const side = popoverSide(height, anchor.getBoundingClientRect(), {
+      top: Math.max(0, area?.top ?? 0),
+      bottom: Math.min(window.innerHeight, area?.bottom ?? window.innerHeight),
+    });
+    const measure = () => {
+      const rect = anchor.getBoundingClientRect();
+      setPlace({
+        ...side,
+        top: rect.bottom + GAP,
+        bottom: window.innerHeight - rect.top + GAP,
+        left: rect.left,
+        right: window.innerWidth - rect.right,
+        width: rect.width,
+        theme,
+      });
+    };
+    measure();
+    const onScroll = (e: Event) => {
+      if (!(e.target instanceof Node && el.contains(e.target))) measure();
+    };
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      const parent = ref.current?.parentElement;
-      if (parent && !parent.contains(e.target as Node)) onClose();
+      const target = e.target as Node;
+      const anchor = markerRef.current?.parentElement;
+      if (anchor?.contains(target) || ref.current?.contains(target)) return;
+      onClose();
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -75,27 +122,44 @@ function PopoverPanel({
     };
   }, [onClose]);
 
+  const up = place?.up ?? false;
+  const style: CSSProperties = place
+    ? {
+        ...({
+          '--popover-room': `${place.room}px`,
+          '--anchor-width': `${place.width}px`,
+        } as CSSProperties),
+        ...(up ? { bottom: place.bottom } : { top: place.top }),
+        ...(align === 'end' ? { right: place.right } : { left: place.left }),
+      }
+    : { top: 0, left: 0, visibility: 'hidden' };
+
   return (
-    <div
-      ref={ref}
-      style={side ? ({ '--popover-room': `${side.room}px` } as CSSProperties) : undefined}
-      className={cn(
-        'absolute z-30 rounded-xl bg-glass backdrop-glass hairline border-glass-border p-1.25 shadow-pop',
-        'animate-pop-in',
-        up ? 'bottom-full mb-1' : 'top-full mt-1',
-        align === 'end' ? 'right-0' : 'left-0',
-        align === 'end'
-          ? up
-            ? 'origin-bottom-right'
-            : 'origin-top-right'
-          : up
-            ? 'origin-bottom-left'
-            : 'origin-top-left',
-        className,
+    <>
+      <span ref={markerRef} hidden />
+      {createPortal(
+        <div
+          ref={ref}
+          data-theme={place?.theme ?? undefined}
+          style={style}
+          className={cn(
+            'app-no-drag fixed z-30 rounded-xl bg-glass backdrop-glass hairline border-glass-border p-1.25 shadow-pop',
+            'animate-pop-in',
+            align === 'end'
+              ? up
+                ? 'origin-bottom-right'
+                : 'origin-top-right'
+              : up
+                ? 'origin-bottom-left'
+                : 'origin-top-left',
+            className,
+          )}
+        >
+          {children}
+        </div>,
+        host ?? document.body,
       )}
-    >
-      {children}
-    </div>
+    </>
   );
 }
 

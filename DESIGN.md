@@ -167,7 +167,7 @@ over 250 ms), and switching postings with the drawer open swaps the content in p
 - **Content:** scrolls under the toolbar; padding 28 px top, 32 px sides, 48 px bottom (`px-8 pt-7 pb-12`).
 - **Settings column:** 680 px centered (`--content-max-settings`). Group gap 22 px. The **Job search APIs** group (after Profile) has one row per service (Adzuna: blue tile, `search`; France Travail: indigo tile, `key-round`): a Set (green) / Not set (gray) `Badge`, then two `sm` fields, the second shown as dots.
 - **Drawer:** 520 px at ≥ 1200 px window width, 440 px below (`--drawer-width`, `--drawer-width-narrow`); starts below the toolbar.
-- **Popover:** 240 px wide by default (`--popover-width`), 4 px below its anchor, or above it when it would run off the bottom of the window (`lib/popover-side.ts`); a `Select` list gets shorter when neither side has room.
+- **Popover:** 240 px wide by default (`--popover-width`), 4 px below its anchor, or above it when it would run off the bottom of the window (`lib/popover-side.ts`); a `Select` list gets shorter when neither side has room. It renders in the window overlay host with fixed positioning, so no clipping parent (table rows use `content-visibility`, cards `overflow-hidden`, drawers scroll) can cut it off.
 - **Toast:** centered at the bottom of the content column, 24 px up.
 
 ## 6. Components

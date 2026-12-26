@@ -96,7 +96,9 @@ export function Select<T extends string>({
       e.preventDefault();
       pick(visible[active]);
     } else if (e.key === 'Tab') {
-      close(false);
+      // Back on the trigger before the browser moves focus: Tab goes on from there, as the list
+      // itself is rendered at the end of the window.
+      close();
     }
   }
 
@@ -127,7 +129,12 @@ export function Select<T extends string>({
         <Icon icon={ChevronsUpDown} size={12} className="text-fg-3" />
       </button>
 
-      <Popover open={open} onClose={() => close(false)} align={align} className="min-w-full">
+      <Popover
+        open={open}
+        onClose={() => close(false)}
+        align={align}
+        className="min-w-(--anchor-width)"
+      >
         {filterable && (
           <div className="mb-1 flex h-7 items-center gap-2 rounded-xs bg-fill px-2 text-fg-3">
             <Icon icon={Search} size={13} />

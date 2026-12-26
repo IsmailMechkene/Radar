@@ -4,14 +4,14 @@ import { createPortal } from 'react-dom';
 /**
  * Hosts for floating UI that must not scroll with page content:
  * - `column`: positioned against the content column (drawer, bulk-action bar).
- * - `window`: positioned against the whole window (dialogs and their scrim).
+ * - `window`: positioned against the whole window (dialogs and their scrim, popovers).
  */
 interface Hosts {
   column: HTMLElement | null;
   window: HTMLElement | null;
 }
 
-const OverlayContext = createContext<Hosts>({ column: null, window: null });
+export const OverlayContext = createContext<Hosts>({ column: null, window: null });
 
 export function OverlayProvider({ hosts, children }: { hosts: Hosts; children: ReactNode }) {
   return <OverlayContext.Provider value={hosts}>{children}</OverlayContext.Provider>;
